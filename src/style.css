@@ -1,0 +1,67 @@
+body {
+  margin: 0;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  background: #fff;
+  color: #1d1d1f;
+  font: 400 14px -apple-system, BlinkMacSystemFont, "Helvetica Neue", system-ui, sans-serif;
+}
+canvas { display: block; width: 100vw; height: 100dvh; cursor: grab; }
+canvas:active { cursor: grabbing; }
+h1, footer { position: fixed; left: 50%; transform: translateX(-50%); white-space: nowrap; }
+h1 {
+  margin: 0;
+  top: max(calc(env(safe-area-inset-top) + 12px), 8dvh);
+  font-size: min(12vw, 7dvh, 64px);
+  font-weight: 650;
+  line-height: 1.06;
+  letter-spacing: -.055em;
+  pointer-events: none;
+}
+footer, span, button { display: flex; align-items: center; }
+footer { bottom: max(7dvh, calc(env(safe-area-inset-bottom) + 12px)); gap: 16px; }
+span { color: #6e6e73; gap: 8px; pointer-events: none; }
+button {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 0;
+  background: #f5f5f7;
+  color: #1d1d1f;
+  justify-content: center;
+  cursor: pointer;
+}
+button:hover { background: #e8e8ed; }
+button:active { transform: scale(.95); }
+svg { width: 21px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
+@media (pointer: fine) {
+  span { font-size: 0; gap: 0; }
+  span::after { content: "拖动旋转 · 滚轮缩放"; font-size: 14px; margin-left: 8px; }
+}
+footer { flex-direction: column; gap: 12px; bottom: max(4dvh, env(safe-area-inset-bottom)); }
+.actions { display: flex; align-items: center; gap: 12px; }
+#trial, #motion { background: #0071e3; color: white; font: inherit; width: auto; padding: 0 20px; border-radius: 24px; }
+button:disabled { opacity: .6; }
+#status { color: #6e6e73; font-size: 13px; white-space: normal; max-width: 92vw; text-align: center; }
+#status:empty, span[hidden] { display: none; }
+@media (max-width: 365px) {
+  .actions { gap: 7px; }
+  #trial, #motion { padding: 0 13px; }
+  span { font-size: 12px; }
+}
+
+#motion { background: #f5f5f7; color: #1d1d1f; }
+button[hidden] { display: none; }
+@media (max-height: 680px) { footer span { display: none; } }
+#trace {
+  position: fixed;
+  top: max(3dvh, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  color: #6e6e73;
+  font-size: 12px;
+  pointer-events: none;
+}
+#trace svg { display: block; width: min(15dvh, 132px); margin: 0 auto 3px; }
