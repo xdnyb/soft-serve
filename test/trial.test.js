@@ -62,3 +62,35 @@ test('a small straight shake does not trigger circle assistance', () => {
     if (p) assert.equal(p.length(), 0)
   }
 })
+
+test('freeform motion preserves radius differences and can miss the cone', () => {
+  const radii = [.45,1,4].map(a=>{
+    const track = createTracker({freeform:true})
+    let p
+    for(let i=0;i<160;i++) {
+      const theta = i*.08
+      const v = i<60 ? 0 : a
+      p = track({acceleration:{x:v*Math.cos(theta),z:v*Math.sin(theta)}}, i*1000/60)
+    }
+    return p.length()
+  })
+  assert.ok(radii[0]<radii[1]-.15 && radii[1]<1 && radii[2]>1.35)
+})
+
+test('serving responds to small circles in front of the body at a relaxed pace', () => {
+  for (const period of [1.5,2]) {
+    const track = createTracker({freeform:true})
+    const w = 2*Math.PI/period
+    let angle = 0, last
+    for (let i=0;i<300;i++) {
+      const t = i/60
+      const a = t<1 ? 0 : .02*w*w
+      const p = track({acceleration:{x:a*Math.cos(w*t),z:a*Math.sin(w*t)}},1000*t)
+      if (t<3) continue
+      assert.ok(p.length()>.48 && p.length()<.82)
+      if (last) angle += Math.atan2(last.cross(p),last.dot(p))
+      last = p.clone()
+    }
+    assert.ok(Math.abs(angle-2*w)<.2)
+  }
+})

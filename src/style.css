@@ -65,3 +65,31 @@ button[hidden] { display: none; }
   pointer-events: none;
 }
 #trace svg { display: block; width: min(15dvh, 132px); margin: 0 auto 3px; }
+.actions[hidden], footer[hidden] { display: none; }
+#pour button { width: auto; border-radius: 32px; padding: 0 22px; font: inherit; }
+#dispense {
+  background: #0071e3;
+  color: white;
+  min-width: 138px;
+  height: 56px;
+  font-weight: 600 !important;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#dispense[data-held] { background: #005bb7; transform: scale(.96); }
+#pour #recenter { width: 44px; padding: 0; font-size: 23px; }
+#pour #view-mode { padding: 0 16px; }
+@media (max-width: 365px) {
+  #pour button { padding: 0 14px; }
+  #dispense { min-width: 118px; }
+}
+#trace { left: 12px; transform: none; top: max(12px,env(safe-area-inset-top)); }
+#trace svg { width: min(30vw,16dvh,128px); margin-bottom: -5px; }
+#pour #copy { background: #0071e3; color: white; }
+#pour:has(#copy:not([hidden])) { gap: 6px; }
+#pour:has(#copy:not([hidden])) button:not(#recenter) { padding: 0 min(3vw,15px); }
+#fallback { border: 0; border-radius: 18px; padding: 20px; }
+#fallback::backdrop { background: #0005; }
+#log { display: block; width: 70vw; max-width: 480px; height: 30dvh; margin: 12px auto; user-select: text; -webkit-user-select: text; font-size: 16px; }
+#fallback button { width: 80px; border-radius: 24px; margin: auto; }

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three'
-import { applyWindowView, orientation, windowView } from '../src/motion.js'
+import { applyWindowView, orientation, windowView, createWindowTracker } from '../src/motion.js'
 
 const upright = orientation({alpha: 359, beta: 90, gamma: 0})
 const reference = upright.clone().invert()
@@ -47,4 +47,21 @@ test('opposite Z turns frame a smaller cone on opposite sides without spinning',
   assert.ok(left.height < middle.height && right.height < middle.height)
   assert.ok(left.direction.distanceTo(right.direction) < 1e-6)
   assert.deepEqual(frame(359), middle)
+})
+
+test('wrist nods are damped during circles and deliberate pitch remains available',()=>{
+  const camera=new PerspectiveCamera(37,390/844,.1,50)
+  const view=createWindowTracker(()=>{})
+  let t=0
+  function look(beta,turning) {
+    view.receive({alpha:0,beta,gamma:0})
+    view.update(camera,t+=16,10.75,0,true,turning)
+    return camera.rotation.x
+  }
+  look(90,false)
+  for(let i=0;i<60;i++) look(40,false)
+  const base=camera.rotation.x
+  for(let i=0;i<120;i++) assert.ok(Math.abs(look(40+2*Math.sin(i/12),true)-base)<.005)
+  for(let i=0;i<60;i++) look(65,true)
+  assert.ok(camera.rotation.x>base+.36)
 })

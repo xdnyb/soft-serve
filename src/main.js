@@ -1,3 +1,4 @@
+import { setupServing } from './serve.js'
 import { motionControl } from './motion.js'
 import './style.css'
 import * as THREE from 'three'
@@ -39,7 +40,7 @@ let frame
 function requestDraw() {
   frame ??= requestAnimationFrame(time => {
     frame = undefined
-    controls.enabled = !updateMotion(camera, time)
+    controls.enabled = !(updateServing(camera, time) || updateMotion(camera, time))
     if (controls.enabled) controls.update()
     renderer.render(scene, camera)
   })
@@ -60,7 +61,8 @@ const ball = new THREE.Mesh(
 )
 ball.visible = false
 scene.add(ball)
-const updateMotion = motionControl(requestDraw, reset, ball)
+const updateMotion = motionControl(requestDraw, reset)
+const updateServing = setupServing(scene, controls, requestDraw, reset, updateMotion.leavePreview, ball)
 window.addEventListener('resize', resize)
 reset()
 resize()

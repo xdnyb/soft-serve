@@ -1,5 +1,22 @@
 import * as THREE from 'three'
 
+const lip = [[1.005,1.175],[1.056,1.24],[1.089,1.326],[1.095,1.383],[1.085,1.404],
+    [1.034,1.404],[1.017,1.386],[.994,1.31],[.932,1.2]]
+const bowl = [[.932,1.2],[.912,.91],[.876,.73],[.81,.59],[.63,.35],[.613,.15],
+    [.464,-1.25],[0,-1.25]]
+export const outerLipRadius = Math.max(...lip.map(([radius]) => radius))
+export const innerProfile = [...lip.slice(5,-1), ...bowl]
+
+// Keep both the incoming stream and the settled surface inside the bowl.
+export function wallRadius(y) {
+  if (y > innerProfile[0][1]) return Infinity
+  for (let i=1; i<innerProfile.length; i++) {
+    const [r0,y0] = innerProfile[i-1], [r1,y1] = innerProfile[i]
+    if (y >= y1) return r0 + (r1-r0)*(y0-y)/(y0-y1) - .008
+  }
+  return 0
+}
+
 // Opposite helical ribs cross to form diamonds on the tapered handle.
 function waferBody() {
   const columns = 10
@@ -66,10 +83,8 @@ export function createCone() {
     [.723,.324],[.81,.422],[.895,.55],[.96,.71],[.99,.87],[1.005,1.175]],
     ['#c28742','#edb668','#ffda93','#ffd18a','#f5bf74','#e2a255',
      '#e4a65b','#efb568','#f5bd73','#faca81','#ffda93','#eeb164'])
-  turn([[1.005,1.175],[1.056,1.24],[1.089,1.326],[1.095,1.383],[1.085,1.404],
-    [1.034,1.404],[1.017,1.386],[.994,1.31],[.932,1.2]], 0xffcf83)
-  turn([[.932,1.2],[.912,.91],[.876,.73],[.81,.59],[.63,.35],[.613,.15],
-    [.464,-1.25],[0,-1.25]],
+  turn(lip, 0xffcf83)
+  turn(bowl,
     ['#efb56e','#dda256','#c89046','#b57a37','#a96932','#985622','#51250e','#41200e'])
 
   // Two sets of intersecting partitions. Their ends follow the handle taper.

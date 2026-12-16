@@ -1,0 +1,136 @@
+import { compression, createSurface } from './surface.js'
+import { fallingStream } from './stream.js'
+import { innerProfile } from './cone.js'
+import { Vector3, MathUtils, Group } from 'three'
+
+const mouth = innerProfile[0][0]
+// Nominal stream diameter is about a third of the wafer opening.
+const width = mouth * .34
+const maxOverhang = mouth + .07
+
+// The inside slopes down to the wafer partitions. Outside the opening
+// there is no floor: only a previously caught layer can catch more cream.
+function floorAt(distance) {
+  if (distance > mouth) return -Infinity
+  for (let i=1; i<innerProfile.length; i++) {
+    const [r0,y0] = innerProfile[i-1], [r1,y1] = innerProfile[i]
+    if (distance >= r1) return Math.max(.16,y0+(y1-y0)*(r0-distance)/(r0-r1))
+  }
+  return .16
+}
+
+// Exclude the newest part of the same strand. A slow-moving fold becomes
+// load-bearing after settling even when the hand hasn't moved very far.
+export function supportHeight(samples, x, z, radius, path, time = 0) {
+  const distance = Math.hypot(x,z)
+  if (distance > maxOverhang) return -Infinity
+  let limit = floorAt(distance) + .58*radius
+  for (let i=samples.length-1; i>=0; i--) {
+    const s = samples[i]
+    if (s.radius < .06 || (path - s.path < Math.max(radius,s.radius)*1.9 && time - (s.time ?? time) < (s.y < 1.18 ? .28 : .85))) continue
+    const dx = x-s.x, dz = z-s.z
+    // Only cream directly below can carry a load. A fresh adjacent
+    // segment must not act as scaffolding for a bridge beyond the rim.
+    const lateral = dx*dx + dz*dz
+    if (lateral > (s.radius*.9)**2) continue
+    if (distance > mouth && (s.y < innerProfile[0][1] || Math.hypot(s.x,s.z) > mouth)) continue
+    const reach = (radius+s.radius)*.78
+    const overlap = reach*reach - lateral
+    if (overlap <= 0) continue
+    const top = s.y + compression*Math.sqrt(overlap)
+    if (distance <= mouth || top > 1.45) limit = Math.max(limit,top)
+  }
+  return limit
+}
+
+export function createCream({meshInterval = 0} = {}) {
+  const mesh = new Group()
+  const surface = createSurface(meshInterval)
+  const stream = fallingStream()
+  mesh.add(surface.mesh,stream.mesh)
+  const center = new Vector3()
+  const contact = new Vector3()
+  const samples = []
+  let elapsed = 0, path = 0, highest = 0, stillTime = 0, connected = false
+  let lastX, lastZ, speed = 0, strokeTime = 0
+  function disconnect() {
+    connected = false
+    stillTime = strokeTime = 0
+    surface.disconnect()
+  }
+  function pause() {
+    disconnect()
+    lastX = lastZ = undefined
+    speed = 0
+    stream.stop()
+  }
+  function step(point, dt, pressed, frame = {top:5.2}) {
+    if (!pressed) return pause()
+    if (dt <= 0) return
+    dt = Math.min(dt,.05)
+    // Use both coordinates directly. No winding count, prescribed radius
+    // or height-dependent taper. Fast strokes lay a thinner ribbon.
+    const x = point.x, z = point.y
+    const distance = lastX === undefined ? 0 : Math.hypot(x-lastX,z-lastZ)
+    lastX = x
+    lastZ = z
+    // Estimate sweep speed over several sensor samples. At roughly fixed
+    // flow, cross-sectional area falls inversely with laying speed.
+    speed += (Math.min(12,distance/dt)-speed)*(1-Math.exp(-dt/.09))
+    const slow = 1-MathUtils.smoothstep(speed,.18,2.6)
+    const radius = Math.min(width*1.25, width*Math.sqrt(4.6/Math.max(.1,speed)))
+    const nextPath = path + Math.min(.3,distance)
+    // Start each new contact with a small tip resting on its support.
+    const incoming = radius*MathUtils.smoothstep(strokeTime+dt,0,.38)
+    const floor = floorAt(Math.hypot(x,z))
+    // Pool only underneath the current stroke, inside the actual bowl.
+    // A miss or release ends the stroke, so new contacts start at the floor.
+    const pool = Number.isFinite(floor) ? Math.min(1.26,floor+strokeTime*1.1) : -Infinity
+    const support = Math.max(pool,supportHeight(samples,x,z,incoming,nextPath,elapsed))
+    const gap = !connected || distance > .45 || support < center.y-.42
+    // Compress the hidden filling phase, then ease into the slow visible
+    // stack. The faster rate still requires support under each sample.
+    const hidden = 1-MathUtils.smoothstep(center.y,.98,1.26)
+    const rise = dt*(.19 + .035*slow + hidden*1.05)
+    const y = gap && connected
+      ? supportHeight(samples,x,z,0,nextPath,elapsed)
+      : gap ? support : Math.max(floor+.3*incoming,Math.min(support,center.y+rise))
+    const missed = !Number.isFinite(y)
+    contact.set(x,missed ? -frame.top-3 : y,z)
+    const landed = stream.update(dt,contact,width,frame,missed)
+    if (!landed || missed) {
+      disconnect()
+      return
+    }
+    if (gap) disconnect()
+    elapsed += dt
+    strokeTime += dt
+    stillTime = slow > .7 ? stillTime+dt : Math.max(0,stillTime-4*dt)
+    // Local buckling is confined to the footprint of a stationary stream.
+    const fold = Math.min(.12,Math.max(0,mouth-Math.hypot(x,z)))*MathUtils.smoothstep(stillTime,.1,.75)
+    const px = x+fold*Math.sin(elapsed*7)
+    const pz = z+fold*.55*Math.sin(elapsed*4)
+    path = nextPath
+    center.set(px,y,pz)
+    const size = radius*MathUtils.smoothstep(strokeTime,0,.38)
+    highest = Math.max(highest,y+size*compression)
+    const last = samples.at(-1)
+    if (!last || path-last.path > .045 || elapsed-last.time > .12) {
+      samples.push({x:px,y,z:pz,radius:size,path,time:elapsed})
+    }
+    surface.append(center,size,Number.isFinite(floor) && y <= 1.26 ? y : undefined,dt,contact,width)
+    connected = true
+  }
+  return {
+    mesh, step, pause,
+    get started() { return elapsed > 0 },
+    get height() { return highest },
+    dispose() {
+      mesh.removeFromParent()
+      for (const child of mesh.children) {
+        child.geometry.dispose()
+        child.material.dispose()
+      }
+    }
+  }
+}

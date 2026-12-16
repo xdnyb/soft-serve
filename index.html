@@ -10,8 +10,8 @@
 <body>
   <h1>Soft Serve</h1>
   <div id="trace" hidden>
-    <svg viewBox="-52 -52 104 104" aria-label="白球落点的俯视轨迹">
-      <circle r="49" stroke="#e4e4e8" fill="#fafafa"/>
+    <svg viewBox="-70 -70 140 140" aria-label="相对筒口的落点轨迹">
+      <circle r="51.7" stroke="#e4e4e8" fill="#fafafa"/>
       <circle r="33" stroke="#b6b6be" stroke-dasharray="3 4"/>
       <path stroke="#0071e3" stroke-width="2.6"/>
       <circle class="dot" r="4" fill="#0071e3" stroke="white"/>
@@ -22,17 +22,29 @@
   <footer>
     <div id="status" role="status">竖直握手机，开启后静止一秒</div>
     <div class="actions">
-    <button id="trial">画圈实验</button>
+    <button id="trial">开始制作</button>
     <button id="motion">开启体感</button>
     <button id="reset" aria-label="复位视角" title="复位视角">
       <svg viewBox="0 0 24 24"><path d="M4 5v5h5M4.4 10a8 8 0 1 1 .6 6"/></svg>
     </button>
+    </div>
+    <div class="actions" id="pour" hidden>
+      <button id="dispense" disabled>按住出料</button>
+      <button id="recenter" hidden title="重新校准视角" aria-label="重新校准视角">↺</button>
+      <button id="view-mode" hidden>手动</button>
+      <button id="copy" hidden>复制轨迹</button>
+      <button id="finish">退出</button>
     </div>
     <span>
       <svg viewBox="0 0 24 24"><path d="M9 16C4.8 15.5 2 14 2 12c0-2.4 4.5-4.4 10-4.4s10 2 10 4.4c0 1.6-2 3-5 3.7M6 12.8l3 3.3-3.6 2.5"/></svg>
       拖动旋转 · 双指缩放
     </span>
   </footer>
+  <dialog id="fallback">
+    <label for="log">长按下方记录，全选并复制</label>
+    <textarea id="log" readonly></textarea>
+    <form method="dialog"><button>关闭</button></form>
+  </dialog>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

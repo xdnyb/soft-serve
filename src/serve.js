@@ -1,0 +1,290 @@
+import { advanceGesture, createGestureTracker, createOrbitFilter } from './gesture.js'
+import { frameDispenser, servingOffset } from './dispenser.js'
+import { createWindowTracker } from './motion.js'
+import { Vector2 } from 'three'
+import { createTrail } from './trail.js'
+import { createRecording } from './recording.js'
+import { createCream } from './cream.js'
+
+export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
+  const start = document.querySelector('#trial')
+  const trail = createTrail()
+  const copy = document.querySelector('#copy')
+  const fallback = document.querySelector('#fallback')
+  const log = document.querySelector('#log')
+  let recording, report, orientationSample
+  copy.onclick = async () => {
+    const text = report
+    try {
+      await navigator.clipboard.writeText(text)
+      if (finished && text === report) status.textContent = '轨迹已复制，可粘贴到聊天中'
+    } catch {
+      if (!finished || text !== report) return
+      log.value = text
+      fallback.showModal()
+      log.focus()
+      log.select()
+    }
+  }
+  fallback.onclose = () => { log.value = '' }
+  const newTracker = () => createGestureTracker({frameFiltered:true})
+  const observe = document.querySelector('#motion')
+  const status = document.querySelector('#status')
+  const hint = document.querySelector('footer span')
+  const panel = document.querySelector('#pour')
+  const dispense = document.querySelector('#dispense')
+  const finish = document.querySelector('#finish')
+  const canvas = document.querySelector('canvas')
+  const recenter = document.querySelector('#recenter')
+  const viewMode = document.querySelector('#view-mode')
+  const view = createWindowTracker(draw)
+  let useView = true
+  function updateViewUI() {
+    recenter.hidden = !view.active || !useView
+    viewMode.hidden = !finished || !view.active
+    viewMode.textContent = useView ? '手动' : '体感'
+    if (finished) status.textContent = view.active && useView ? '转动手机查看成品' : '拖动查看成品'
+  }
+  function orient(event) {
+    orientationSample = event
+    const first = !view.active
+    if (first || useView) view.receive(event)
+    if (first && view.active) updateViewUI()
+  }
+  recenter.onclick = () => {
+    view.calibrate()
+    if (!finished) {
+      recording.mark('reset',performance.now())
+      trail.reset(true)
+    }
+    if (!finished && !manual) {
+      release()
+      ready = false
+      dispense.disabled = true
+      status.textContent = '握稳手机，正在校准'
+      display.set(0,0)
+      point.set(0,0)
+      track = newTracker()
+    }
+  }
+  viewMode.onclick = () => {
+    useView = !useView
+    updateViewUI()
+    draw()
+  }
+  let cream, track, timeout, last, owner, manual, ready, finished
+  const point = new Vector2()
+  const display = new Vector2()
+  const orbit = createOrbitFilter()
+  let lastFrame, rise
+  const contact = new Vector2()
+  const offset = new Vector2()
+  const origin = new Vector2()
+
+  function release() {
+    if (owner !== undefined) recording.mark('up',performance.now())
+    cream?.pause()
+    owner = undefined
+    delete dispense.dataset.held
+    dispense.textContent = '按住出料'
+    draw()
+  }
+  function press(id) {
+    if (!ready || finished || owner !== undefined) return
+    owner = id
+    recording.mark("down",performance.now())
+    last = performance.now()
+    dispense.dataset.held = ''
+    dispense.textContent = '松开停止'
+    draw()
+  }
+  dispense.onpointerdown = event => {
+    if (event.button !== 0) return
+    dispense.setPointerCapture(event.pointerId)
+    origin.set(event.clientX,event.clientY)
+    press(event.pointerId)
+  }
+  dispense.oncontextmenu = e => e.preventDefault()
+  for (const name of ['pointerup','pointercancel','lostpointercapture']) {
+    dispense.addEventListener(name, e => { if (owner === e.pointerId) release() })
+  }
+  window.addEventListener('blur', release)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) release() })
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Space' && !e.repeat && ready && !finished) {
+      e.preventDefault()
+      press('space')
+    }
+  })
+  window.addEventListener('keyup', e => { if (e.code === 'Space' && owner === 'space') release() })
+
+  // Pointer simulation on desktops or devices without motion data.
+  window.addEventListener('pointermove', e => {
+    if (!manual || !ready || finished) return
+    if (e.pointerId === owner) point.set(e.clientX,e.clientY).sub(origin)
+    else if (e.target === canvas) point.set(e.clientX-innerWidth/2,e.clientY-innerHeight/2)
+    else return
+    point.multiplyScalar(-.012).clampLength(0,1.62)
+    draw()
+  })
+  function useManual() {
+    window.removeEventListener('devicemotion', receive)
+    clearTimeout(timeout)
+    release()
+    recording.mark("manual",performance.now())
+    manual = ready = true
+    point.set(0,0)
+    dispense.disabled = false
+    status.textContent = '模拟模式 · 按住出料键并拖动画圈'
+  }
+  function receive(event) {
+    const now = performance.now()
+    const reading = track(event,now,view.pose,!cream.started && owner === undefined)
+    recording.sample(now,event,orientationSample,reading ? track.mode : '校准',reading ?? point,contact,owner !== undefined,cream.height)
+    if (!reading) {
+      if (track.mode === '校准' && view.pose) {
+        // Keep waiting while valid samples arrive, even if the hand is moving.
+        clearTimeout(timeout)
+        timeout = setTimeout(useManual,2500)
+        if (ready) {
+          release()
+          ready = false
+          dispense.disabled = true
+          display.set(0,0)
+          point.set(0,0)
+          draw()
+        }
+        const hint = Math.abs(orientationSample.beta)<20 ? '请竖起手机再握稳' : '握稳手机，正在校准'
+        if (status.textContent !== hint) status.textContent = hint
+      }
+      return
+    }
+    if (!point.equals(reading)) draw()
+    point.copy(reading)
+    clearTimeout(timeout)
+    timeout = setTimeout(useManual,2500)
+    if (ready) return
+    recording.mark('ready',now)
+    draw()
+    ready = true
+    dispense.disabled = false
+    status.textContent = '按住出料，在身前轻轻画小圈'
+  }
+  function exit() {
+    release()
+    clearTimeout(timeout)
+    window.removeEventListener('devicemotion', receive)
+    ready = false
+    if (!finished) {
+      report = recording.exportText(performance.now())
+      recording = null
+      trail.reset(false)
+      ball.visible = false
+      copy.hidden = false
+      finished = true
+      updateViewUI()
+      dispense.hidden = true
+      finish.textContent = '重新制作'
+      return
+    }
+    report = orientationSample = null
+    copy.hidden = true
+    window.removeEventListener('deviceorientation',orient)
+    view.clear()
+    cream.dispose()
+    cream = null
+    panel.hidden = true
+    start.parentElement.hidden = hint.hidden = false
+    status.textContent = '竖直握手机，开启后静止一秒'
+    controls.target.set(0,0,0)
+    reset()
+  }
+  finish.onclick = exit
+  start.onclick = async () => {
+    leavePreview()
+    const api = window.DeviceMotionEvent
+    const desktop = !navigator.maxTouchPoints
+    start.disabled = observe.disabled = true
+    let allowed = !desktop && isSecureContext && !!api
+    const orientation = window.DeviceOrientationEvent
+    let canObserve = !desktop && isSecureContext && !!orientation
+    // Both permission prompts must be initiated by the same tap on iOS.
+    const request = async (api, enabled) => {
+      if (!enabled) return false
+      try {
+        return typeof api.requestPermission !== 'function' || await api.requestPermission() === 'granted'
+      } catch { return false }
+    }
+    const permissions = await Promise.all([request(api,allowed),request(orientation,canObserve)])
+    allowed = permissions[0]
+    canObserve = permissions[1]
+    start.disabled = observe.disabled = false
+    start.parentElement.hidden = hint.hidden = true
+    panel.hidden = dispense.hidden = false
+    dispense.disabled = true
+    finish.textContent = '完成'
+    recording = createRecording(performance.now())
+    trail.reset(true)
+    contact.set(0,0)
+    manual = ready = finished = false
+    useView = true
+    updateViewUI()
+    if (canObserve) window.addEventListener('deviceorientation',orient)
+    point.set(0,0)
+    display.set(0,0)
+    rise = 0
+    lastFrame = undefined
+    cream = createCream({meshInterval:1/30})
+    scene.add(cream.mesh)
+    controls.enabled = false
+    controls.enableDamping = false
+    controls.update()
+    controls.enableDamping = true
+    draw()
+    if (!allowed || !canObserve) return useManual()
+    status.textContent = '竖直握好手机，静止一秒'
+    track = newTracker()
+    window.addEventListener('devicemotion',receive)
+    timeout = setTimeout(useManual,5000)
+  }
+  return function update(camera,time) {
+    if (!cream || (finished && (!view.active || !useView))) return false
+    const circling = !finished && !manual && ready && track?.circling
+    const dt = lastFrame === undefined ? 16 : time-lastFrame
+    lastFrame = time
+    // A first deposit on the rim can change the highest point in one frame.
+    // Ease only the framing, keeping collision heights current.
+    const goal = Math.max(0,cream.height-1.45)
+    if (finished || Math.abs(goal-rise)<.001) rise = goal
+    else {
+      rise += (goal-rise)*(1-Math.exp(-Math.min(dt,50)/180))
+      draw()
+    }
+    controls.target.y = rise*.5
+    const distance = Math.max(10.75,(3.45+rise) / (1.21*Math.tan(camera.fov*Math.PI/360)))
+    if (view.active && useView) {
+      view.update(camera,time,distance,controls.target.y,!finished,circling)
+    } else {
+      camera.rotation.set(-.43+.27*Math.min(1,rise/2),0,0)
+      camera.position.set(0,0,distance).applyQuaternion(camera.quaternion).add(controls.target)
+    }
+    if (!finished) {
+      const follow = !manual
+      const target = orbit(point,dt,circling)
+      if (follow && advanceGesture(display,target,dt,20)) draw()
+      servingOffset(follow ? display : point,view.active && !manual ? view.yaw : 0,offset)
+      const frame = frameDispenser(camera,offset,controls.target.y,cream.height,contact)
+      recording.frame(time)
+      if (manual) recording.sample(performance.now(),null,orientationSample,'手动',point,contact,owner !== undefined,cream.height)
+      trail.update(contact,time)
+      ball.visible = ready && !cream.started && owner === undefined
+      if (ball.visible) ball.position.set(contact.x,1.55,contact.y)
+      if (owner !== undefined) {
+        cream.step(contact,(time-last)/1000,true,frame)
+        last = time
+        draw()
+      }
+    }
+    return true
+  }
+}
