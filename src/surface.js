@@ -16,24 +16,26 @@ export function createSurface(meshInterval = 0) {
   mesh.geometry.setDrawRange(0,0)
   mesh.isolation = 0
   mesh.field.fill(-.25)
+  const cured = mesh.field.slice()
+  let field = cured
   mesh.scale.set(2.08,2.45,2.08)
   mesh.position.y = 2.3
   const width = 2*mesh.scale.x/n
   let dy = 2*mesh.scale.y/n
   const bottom = mesh.position.y-mesh.scale.y
   const previous = new Vector3()
-  let previousRadius = 0, hasEnd = false
+  let hasEnd = false
 
   // Regrid only for unusually tall servings. Keep the bottom anchored.
   function expand() {
-    const old = mesh.field.slice()
+    const old = cured.slice()
     for (let z=0; z<n; z++) {
       for (let y=0; y<n; y++) {
         const index = z*n*n+y*n
         const source = z*n*n+Math.floor(y*1.25)*n
         const fraction = y*1.25%1
         for (let x=0; x<n; x++) {
-          mesh.field[index+x] = y*1.25 >= n-1 ? -.25 :
+          cured[index+x] = y*1.25 >= n-1 ? -.25 :
             old[source+x]*(1-fraction)+old[source+n+x]*fraction
         }
       }
@@ -68,85 +70,75 @@ export function createSurface(meshInterval = 0) {
           const h = bottom+y*dy-cy
           const distance = Math.sqrt(d2+(h*r/ry)**2)
           if (distance > reach) continue
-          const ridge = flutes ? .105*Math.cos(6*Math.atan2(h*r/ry,lateral)) *
-            Math.min(1,(lateral*lateral+h*h)/(r*r)) : 0
+          // cos(6a) = 4 cos³(2a) - 3 cos(2a), without two trig calls per voxel.
+          const u2 = lateral*lateral, v2 = (h*r/ry)**2
+          const c = (u2-v2)/Math.max(1e-12,u2+v2)
+          const ridge = flutes ? .105*c*(4*c*c-3)*Math.min(1,(u2+h*h)/(r*r)) : 0
           const i = x+y*n+z*n*n
           const value = r*(1+ridge)-distance
-          const old = mesh.field[i]
+          const old = field[i]
           // A small fillet at contact softens the seam between layers.
           const blend = Math.max(0,.014-Math.abs(value-old))
-          mesh.field[i] = Math.min(limits[y-y0]-axisDistance,Math.max(old,value)+blend*blend/.056)
+          field[i] = Math.min(limits[y-y0]-axisDistance,Math.max(old,value)+blend*blend/.056)
         }
       }
     }
   }
-  // Build the contact in the same scalar field as the deposited folds.
-  // Only the rendered mesh includes this short neck. It cannot support
-  // later layers or survive a release, a gap or a miss.
-  const saved = new Float32Array(mesh.field.length)
-  let hasNeck = false
-  function update(contact, streamRadius) {
-    hasNeck = !!contact && streamRadius>0
-    if (hasNeck) {
-      saved.set(mesh.field)
-      const r = streamRadius
-      stamp(contact.x,contact.y+.42*r,contact.z,r*1.06,r*.87,false)
-    }
-    pending = 0
+  // The moving contact belongs to the full-rate stream. Only extract
+  // the deposited material here so a stale joint cannot trail the stream.
+  function update() {
     mesh.normal_cache.fill(0)
     mesh.update()
-    if (hasNeck) {
-      mesh.field.set(saved)
-      // Blend the neck normals into the vertical strand. Restrict the
-      // change to the joint so neighbouring folds keep their shading.
-      const {position,normal} = mesh.geometry.attributes
-      const v = new Vector3()
-      for (let i=0;i<mesh.count;i++) {
-        const h = (position.getY(i)*mesh.scale.y+mesh.position.y-contact.y)/streamRadius
-        if (h<.32 || h>1.32) continue
-        const x = position.getX(i)*mesh.scale.x-contact.x
-        const z = position.getZ(i)*mesh.scale.z-contact.z
-        const d = Math.hypot(x,z)/streamRadius
-        if (d>1.16 || d<.5) continue
-        const weight = Math.min(1,(h-.32)*2.6,(1.16-d)*7)
-        v.fromBufferAttribute(normal,i).normalize().multiplyScalar(1-weight)
-        normal.setXYZ(i,v.x+weight*x/(d*streamRadius),v.y,v.z+weight*z/(d*streamRadius))
-      }
-    }
     for (const name of ['position','normal']) {
       const attribute = mesh.geometry.getAttribute(name)
       attribute.clearUpdateRanges()
       attribute.addUpdateRange(0,mesh.count*3)
     }
   }
-  // Never interpolate across an uncaught pass, even if the next drop
-  // lands on the other side of the same cone.
-  function disconnect() {
-    if (pending > 0 || hasNeck) update()
-    hasEnd = false
-  }
-  function append(center,radius,pool,dt = 0,contact,streamRadius = 0) {
-    // Fill the hidden space under the strand without bridging open air.
-    // The same bowl profile clips the pool and the visible layers.
-    if (pool > .16 && radius > .01) {
-      const half = (pool-.16)*.5
-      stamp(center.x,.16+half,center.z,radius,half+radius*.4,false)
+  // Store only cured material permanently. Rebuild the deformable tail
+  // from its solved positions so a sagging fold leaves no ghost surface.
+  let dirty = false
+  function stampSegment(a,b) {
+    if (b.y <= 1.26 && b.y > .16 && b.radius > .01) {
+      const half = (b.y-.16)*.5
+      stamp(b.x,.16+half,b.z,b.radius,half+b.radius*.4,false)
     }
-    if (center.y+Math.max(radius*1.1,streamRadius*1.4) > bottom+(n-4)*dy) expand()
-    if (!hasEnd) previous.copy(center)
-    const steps = Math.max(1,Math.ceil(previous.distanceTo(center)/.065))
+    const steps = Math.max(1,Math.ceil(a.distanceTo(b)/.11))
     for (let i=1; i<=steps; i++) {
       const t = i/steps
-      const r = previousRadius+(radius-previousRadius)*t
-      stamp(previous.x+(center.x-previous.x)*t,previous.y+(center.y-previous.y)*t,
-        previous.z+(center.z-previous.z)*t,r,r*compression,true)
+      const r = a.radius+(b.radius-a.radius)*t
+      stamp(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,a.z+(b.z-a.z)*t,r,r*compression,true)
     }
-    previous.copy(center)
-    previousRadius = radius
-    // Keep every deposit, but amortize the full volume scan across frames.
-    pending += dt
-    if (!hasEnd || pending+1e-6 >= meshInterval) update(contact,streamRadius)
-    hasEnd = true
   }
-  return { mesh, disconnect, append }
+  function commit(node) {
+    stampSegment(hasEnd ? previous : node,node)
+    previous.copy(node)
+    previous.radius = node.radius
+    hasEnd = dirty = true
+  }
+  function show(live,dt,contact,width) {
+    pending += dt
+    if (pending+1e-6 < meshInterval && dirty) return
+    while (contact.y+width*2 > bottom+(n-4)*dy) expand()
+    mesh.field.set(cured)
+    field = mesh.field
+    let last = hasEnd ? previous : live[0]
+    for (const node of live) {
+      stampSegment(last,node)
+      last = node
+    }
+    update()
+    pending = Math.max(0,pending-meshInterval)
+    field = cured
+    dirty = true
+  }
+  function disconnect() {
+    if (dirty) {
+      mesh.field.set(cured)
+      update()
+    }
+    pending = 0
+    dirty = hasEnd = false
+  }
+  return {mesh,disconnect,commit,show}
 }

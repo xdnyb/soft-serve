@@ -1,3 +1,4 @@
+import { createStrand } from './strand.js'
 import { compression, createSurface } from './surface.js'
 import { fallingStream } from './stream.js'
 import { innerProfile } from './cone.js'
@@ -29,15 +30,15 @@ export function supportHeight(samples, x, z, radius, path, time = 0) {
     const s = samples[i]
     if (s.radius < .06 || (path - s.path < Math.max(radius,s.radius)*1.9 && time - (s.time ?? time) < (s.y < 1.18 ? .28 : .85))) continue
     const dx = x-s.x, dz = z-s.z
-    // Only cream directly below can carry a load. A fresh adjacent
-    // segment must not act as scaffolding for a bridge beyond the rim.
+    // Inside the rim both cross-sections contribute to support. At
+    // the outer lip require direct support to prevent runaway shelves.
     const lateral = dx*dx + dz*dz
-    if (lateral > (s.radius*.9)**2) continue
+    if (distance > mouth && lateral > (s.radius*.9)**2) continue
     if (distance > mouth && (s.y < innerProfile[0][1] || Math.hypot(s.x,s.z) > mouth)) continue
-    const reach = (radius+s.radius)*.78
+    const reach = (radius+s.radius)*.94
     const overlap = reach*reach - lateral
     if (overlap <= 0) continue
-    const top = s.y + compression*Math.sqrt(overlap)
+    const top = s.y + compression*(.78/.94)*Math.sqrt(overlap)
     if (distance <= mouth || top > 1.45) limit = Math.max(limit,top)
   }
   return limit
@@ -48,12 +49,20 @@ export function createCream({meshInterval = 0} = {}) {
   const surface = createSurface(meshInterval)
   const stream = fallingStream()
   mesh.add(surface.mesh,stream.mesh)
-  const center = new Vector3()
+  const strand = createStrand()
+  let center
   const contact = new Vector3()
   const samples = []
-  let elapsed = 0, path = 0, highest = 0, stillTime = 0, connected = false
+  let elapsed = 0, path = 0, curedHeight = 0, highest = 0, stillTime = 0, connected = false
   let lastX, lastZ, speed = 0, strokeTime = 0
+  function commit(node) {
+    curedHeight = Math.max(curedHeight,node.y+node.radius*compression)
+    surface.commit(node)
+    const last = samples.at(-1)
+    if (!last || node.path-last.path > .055 || node.time-last.time > .10) samples.push(node)
+  }
   function disconnect() {
+    strand.settle(commit,true)
     connected = false
     stillTime = strokeTime = 0
     surface.disconnect()
@@ -78,31 +87,28 @@ export function createCream({meshInterval = 0} = {}) {
     // flow, cross-sectional area falls inversely with laying speed.
     speed += (Math.min(12,distance/dt)-speed)*(1-Math.exp(-dt/.09))
     const slow = 1-MathUtils.smoothstep(speed,.18,2.6)
-    const radius = Math.min(width*1.25, width*Math.sqrt(4.6/Math.max(.1,speed)))
+    const radius = Math.min(width*1.32, width*Math.sqrt(5.1/Math.max(.1,speed)))
     const nextPath = path + Math.min(.3,distance)
+    if (distance > .45) disconnect()
     // Start each new contact with a small tip resting on its support.
     const incoming = radius*MathUtils.smoothstep(strokeTime+dt,0,.38)
     const floor = floorAt(Math.hypot(x,z))
-    // Pool only underneath the current stroke, inside the actual bowl.
-    // A miss or release ends the stroke, so new contacts start at the floor.
     const pool = Number.isFinite(floor) ? Math.min(1.26,floor+strokeTime*1.1) : -Infinity
     const support = Math.max(pool,supportHeight(samples,x,z,incoming,nextPath,elapsed))
-    const gap = !connected || distance > .45 || support < center.y-.42
-    // Compress the hidden filling phase, then ease into the slow visible
-    // stack. The faster rate still requires support under each sample.
-    const hidden = 1-MathUtils.smoothstep(center.y,.98,1.26)
-    const rise = dt*(.19 + .035*slow + hidden*1.05)
-    const y = gap && connected
-      ? supportHeight(samples,x,z,0,nextPath,elapsed)
-      : gap ? support : Math.max(floor+.3*incoming,Math.min(support,center.y+rise))
-    const missed = !Number.isFinite(y)
-    contact.set(x,missed ? -frame.top-3 : y,z)
+    const missed = !Number.isFinite(support)
+    // A compressed fold spreads a fixed flow over a wider area on a
+    // faster sweep. Limit lift, never the direction or radius of a stroke.
+    const hidden = connected ? 1-MathUtils.smoothstep(center.y,.98,1.26) : 1
+    const rise = dt*(.19 + .18*slow + hidden*1.05)
+    const bed = connected ? Math.max(floor+.3*incoming,Math.min(support,center.y+rise)) : support
+    // The stream stays attached to the moving tail during a loss of
+    // support. Gravity acts on those nodes instead of restarting the pour.
+    contact.set(x,missed ? -frame.top-3 : connected ? Math.max(bed,center.y) : bed,z)
     const landed = stream.update(dt,contact,width,frame,missed)
     if (!landed || missed) {
       disconnect()
       return
     }
-    if (gap) disconnect()
     elapsed += dt
     strokeTime += dt
     stillTime = slow > .7 ? stillTime+dt : Math.max(0,stillTime-4*dt)
@@ -111,20 +117,21 @@ export function createCream({meshInterval = 0} = {}) {
     const px = x+fold*Math.sin(elapsed*7)
     const pz = z+fold*.55*Math.sin(elapsed*4)
     path = nextPath
-    center.set(px,y,pz)
-    const size = radius*MathUtils.smoothstep(strokeTime,0,.38)
-    highest = Math.max(highest,y+size*compression)
-    const last = samples.at(-1)
-    if (!last || path-last.path > .045 || elapsed-last.time > .12) {
-      samples.push({x:px,y,z:pz,radius:size,path,time:elapsed})
-    }
-    surface.append(center,size,Number.isFinite(floor) && y <= 1.26 ? y : undefined,dt,contact,width)
+    center = strand.add(px,pz,incoming,bed,dt)
+    center.path = path
+    center.time = elapsed
+    strand.settle(commit)
+    highest = curedHeight
+    for (const node of strand.live) highest = Math.max(highest,node.y+node.radius*compression)
+    contact.y = center.y
+    surface.show(strand.live,dt,contact,width)
     connected = true
   }
   return {
     mesh, step, pause,
     get started() { return elapsed > 0 },
     get height() { return highest },
+    get contactY() { return connected ? center.y : null },
     dispose() {
       mesh.removeFromParent()
       for (const child of mesh.children) {

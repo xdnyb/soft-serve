@@ -10,14 +10,17 @@ export function fallingStream() {
   const color = new THREE.BufferAttribute(new Float32Array(position.count*3),3)
   geometry.setAttribute('color',color)
   const mesh = new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({
-    color: 0xefe0c6, roughness:.71, vertexColors:true, side:THREE.DoubleSide
+    color: 0xefe0c6, roughness:.71, vertexColors:true, side:THREE.BackSide, transparent:true
   }))
+  // The wrapped plane winds inward. Render only the exterior to avoid
+  // blending the far wall through the near one during a fade.
   mesh.name = 'falling-cream'
   mesh.visible = false
   mesh.frustumCulled = false
   let travel = 0, front, velocity
-  function update(dt, contact, width, {top, bend = 0, pivot = 1.42}, missed = false) {
-    mesh.visible = true
+  function update(dt, contact, width, {top, visibility = 1}, missed = false) {
+    mesh.visible = visibility > 0
+    mesh.material.opacity = visibility
     // The first tip crosses the empty space promptly. Keep the ridge
     // motion and subsequent flow independent of this initial flight.
     if (travel === 0) {
@@ -31,38 +34,34 @@ export function fallingStream() {
     const landed = !missed && bottom <= contact.y
     if (landed) velocity = 3.2
     else if (bottom < 0) velocity = Math.min(velocity,4.6)
-    const radial = Math.hypot(contact.x,contact.z)
+    if (!mesh.visible) return landed
     for (let i=0; i<=rows; i++) {
-      const y = THREE.MathUtils.lerp(top,bottom,i/rows)
-      const distance = y-bottom
+      // Allocate extra rings near the foot regardless of the visible
+      // length, including when the camera is looking down from above.
+      const u = (rows-i)/rows
+      const distance = (top-bottom)*u*(landed ? u : 1)
+      const y = bottom+distance
       const phase = (top-y)*2.8 - travel*5.6
       const tip = THREE.MathUtils.smoothstep(distance,0,width)
-      // Round the end inside the shared contact volume instead of
-      // leaving an open, flared tube cutting through adjacent folds.
-      const join = THREE.MathUtils.smoothstep(distance,0,width*1.2)
-      const radius = width * (landed ? Math.sqrt(join) : Math.sqrt(tip))
-      // Spill past the outside of the rolled lip, not through its wall.
-      const deflect = missed ? Math.max(0,outerLipRadius+width*1.17-radial)*(1-THREE.MathUtils.smoothstep(y,1.41,2.1)) : 0
+      // A rounded foot widens briefly on contact. Its rings share the
+      // axis and update clock of the falling strand, even between mesh scans.
+      const foot = THREE.MathUtils.smoothstep(distance,0,width*.58)
+      const spread = 1-THREE.MathUtils.smoothstep(distance,width*.38,width*1.22)
+      const radius = width * (landed ? Math.sqrt(foot)*(1+.12*spread) : Math.sqrt(tip))
+      // Only compress the part of a grazing cross-section that touches
+      // the wafer. Never steer the free stream around the cone.
       const limit = missed ? Infinity : wallRadius(y)
-      const scale = 1+deflect/Math.max(.01,radial)
-      // Circular arc above the highest contact, tangent to the vertical
-      // at its base. Rotate the cross-section along with the centreline.
-      const h = Math.max(0,y-Math.max(pivot,contact.y))
-      const turn = Math.abs(bend) > .0001 ? bend : 0
-      const arc = Math.min(1,h)
-      const sin = Math.sin(turn*arc), cos = Math.cos(turn*arc)
-      const lift = turn ? sin/turn-arc+(h-arc)*(cos-1) : 0
-      const offset = turn ? (1-cos)/turn+(h-arc)*sin : 0
+      const outside = missed ? outerLipRadius*(1-THREE.MathUtils.smoothstep(y,1.405,1.55)) : 0
       for (let j=0; j<=sides; j++) {
         const a = j*Math.PI*2/sides
         const ridge = Math.cos(6*a + phase)
-        const fluting = landed ? THREE.MathUtils.smoothstep(distance,width*.85,width*2.1) : 1
+        const fluting = landed ? THREE.MathUtils.smoothstep(distance,width*1.04,width*2.35) : 1
         const r = radius*(1+fluting*(.14*ridge+.025*Math.cos(phase)))
         const k = i*(sides+1)+j
-        const x = contact.x*scale+r*Math.cos(a), z = contact.z*scale+r*Math.sin(a)
-        const clip = limit === Infinity ? 1 : Math.min(1,limit/Math.max(.001,Math.hypot(x,z)))
-        const side = r*Math.sin(a)
-        position.setXYZ(k,x*clip,y+lift-side*sin,z*clip+offset+side*(cos-1))
+        const x = contact.x+r*Math.cos(a), z = contact.z+r*Math.sin(a)
+        const d = Math.max(.001,Math.hypot(x,z))
+        const clip = Math.min(limit,Math.max(d,outside ? outside+.001 : 0))/d
+        position.setXYZ(k,x*clip,y,z*clip)
         const light = 1+fluting*(.07*ridge-.055)
         color.setXYZ(k,light,light,light)
       }

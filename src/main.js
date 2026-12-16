@@ -7,7 +7,7 @@ import { createCone } from './cone.js'
 
 const canvas = document.querySelector('canvas')
 const scene = new THREE.Scene()
-const camera = new THREE.PerspectiveCamera(30, 1, .1, 50)
+const camera = new THREE.PerspectiveCamera(30, 1, .1, 250)
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true })
 scene.add(createCone(), new THREE.HemisphereLight(0xfffaff, 0xfff1e3, 1.75))
 const key = new THREE.DirectionalLight(0xfffaf3, 2.45)

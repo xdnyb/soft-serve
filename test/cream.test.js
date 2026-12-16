@@ -21,7 +21,8 @@ test('only a held press deposits cream, including while stationary', () => {
   const pouringCount = surface.count
   cream.step(origin,1/60,false)
   assert.deepEqual(surface.field,permanent)
-  assert.notEqual(surface.count,pouringCount)
+  assert.equal(surface.count,pouringCount)
+  assert.equal(cream.mesh.getObjectByName('falling-cream').visible,false)
   const buffer = surface.geometry.attributes.position.array
   const before = buffer.slice()
   for (let i=0; i<120; i++) cream.step(circle(i/10),1/60,false)
@@ -197,4 +198,23 @@ test('batched surface keeps every deposit and flushes the last one on release',(
     b.geometry.attributes.position.array.slice(0,b.count*3))
   full.dispose()
   batched.dispose()
+})
+
+test('the compression ring moves every frame even with a batched surface',()=>{
+  const cream = createCream({meshInterval:1/30})
+  const pos = cream.mesh.getObjectByName('falling-cream').geometry.attributes.position
+  const p = new Vector2()
+  for (let i=0;i<150;i++) {
+    p.set(.28*Math.sin(i*.15),0)
+    cream.step(p,1/60,true)
+    if (i<100) continue
+    // Sample the wide part of the foot, not the rounded tip. Ring
+    // spacing varies with the length of the falling column.
+    let ring = pos.count-37
+    const footY = pos.getY(ring)
+    while (ring>0 && pos.getY(ring)-footY<.21) ring-=37
+    assert.ok(Math.abs((pos.getX(ring)+pos.getX(ring+18))/2-p.x)<1e-5)
+    assert.ok(pos.getX(ring)-p.x>innerProfile[0][0]*.34)
+  }
+  cream.dispose()
 })

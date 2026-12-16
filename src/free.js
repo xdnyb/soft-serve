@@ -53,9 +53,12 @@ export function createFreeTracker() {
     }
     if (edge.length()>.65) {
       const yaw=Math.atan2(edge.dot(toward),edge.dot(right))
-      heading+=Math.atan2(Math.sin(yaw-heading),Math.cos(yaw-heading))*blend(dt,.11)
+      const delta = Math.atan2(Math.sin(yaw-heading),Math.cos(yaw-heading))
+      // Retain wrist jitter filtering, but catch up quickly on a broad sweep.
+      const sweep = MathUtils.smoothstep(Math.abs(yaw),.22,.56)
+      heading += delta*blend(dt,.11-.08*sweep)
       heading=Math.atan2(Math.sin(heading),Math.cos(heading))
-      track.yaw=-heading*MathUtils.smoothstep(Math.abs(heading),.22,.82)
+      track.yaw=-heading
     }
     input.set(world.dot(right),world.dot(toward)).sub(bias).clampLength(0,6)
     const tilt=Math.asin(MathUtils.clamp(normal.z,-1,1))

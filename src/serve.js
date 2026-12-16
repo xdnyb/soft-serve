@@ -1,8 +1,8 @@
 import { createFreeTracker } from './free.js'
 import { advanceGesture, createGestureTracker, createOrbitFilter } from './gesture.js'
-import { frameDispenser, servingOffset } from './dispenser.js'
+import { followHeight, frameDispenser, overview, servingOffset, workingDistance } from './dispenser.js'
 import { createWindowTracker } from './motion.js'
-import { Vector2 } from 'three'
+import { MathUtils, Vector2, Vector3, Quaternion } from 'three'
 import { createTrail } from './trail.js'
 import { createRecording } from './recording.js'
 import { createCream } from './cream.js'
@@ -90,7 +90,10 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
   const point = new Vector2()
   const display = new Vector2()
   const orbit = createOrbitFilter()
-  let lastFrame, rise
+  let lastFrame, focus, reveal
+  const fromPosition = new Vector3()
+  const fromRotation = new Quaternion()
+  const defaultMaxDistance = controls.maxDistance
   const contact = new Vector2()
   const offset = new Vector2()
   const origin = new Vector2()
@@ -203,6 +206,7 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
       ball.visible = false
       copy.hidden = false
       finished = true
+      reveal = 0
       updateViewUI()
       dispense.hidden = true
       finish.textContent = '重新制作'
@@ -218,6 +222,7 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
     cream.dispose()
     cream = null
     panel.hidden = true
+    controls.maxDistance = defaultMaxDistance
     tracking.hidden = start.parentElement.hidden = hint.hidden = false
     status.textContent = '竖直握手机，开启后静止一秒'
     controls.target.set(0,0,0)
@@ -259,7 +264,8 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
     if (canObserve) window.addEventListener('deviceorientation',orient)
     point.set(0,0)
     display.set(0,0)
-    rise = 0
+    focus = 0
+    reveal = undefined
     lastFrame = undefined
     cream = createCream({meshInterval:1/30})
     scene.add(cream.mesh)
@@ -275,25 +281,39 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
     timeout = setTimeout(useManual,5000)
   }
   return function update(camera,time) {
-    if (!cream || (finished && (!view.active || !useView))) return false
+    if (!cream) return false
+    const observing = view.active && useView
+    if (finished && reveal === undefined && !observing) return false
     const circling = !finished && !manual && ready && track?.circling
     const dt = lastFrame === undefined ? 16 : time-lastFrame
     lastFrame = time
-    // A first deposit on the rim can change the highest point in one frame.
-    // Ease only the framing, keeping collision heights current.
-    const goal = Math.max(0,cream.height-1.45)
-    if (finished || Math.abs(goal-rise)<.001) rise = goal
-    else {
-      rise += (goal-rise)*(1-Math.exp(-Math.min(dt,50)/180))
-      draw()
+    if (reveal === 0) {
+      fromPosition.copy(camera.position)
+      fromRotation.copy(camera.quaternion)
     }
-    controls.target.y = rise*.5
-    const distance = Math.max(10.75,(3.45+rise) / (1.21*Math.tan(camera.fov*Math.PI/360)))
-    if (view.active && useView) {
+    let distance = workingDistance
+    if (finished) {
+      const full = overview(cream.height,camera.fov)
+      controls.target.y = full.centerY
+      distance = full.distance
+      controls.maxDistance = Math.max(defaultMaxDistance,distance*1.25)
+    } else {
+      focus = followHeight(focus,cream.contactY,dt)
+      controls.target.y = focus
+    }
+    if (observing) {
       view.update(camera,time,distance,controls.target.y,!finished,circling)
     } else {
-      camera.rotation.set(-.43+.27*Math.min(1,rise/2),0,0)
+      camera.rotation.set(finished ? -.16 : -.43,0,0)
       camera.position.set(0,0,distance).applyQuaternion(camera.quaternion).add(controls.target)
+    }
+    if (reveal !== undefined) {
+      reveal += MathUtils.clamp(dt,1,50)
+      const ease = MathUtils.smoothstep(reveal,0,720)
+      camera.position.lerp(fromPosition,1-ease)
+      camera.quaternion.slerp(fromRotation,1-ease)
+      if (ease===1) reveal = undefined
+      draw()
     }
     if (!finished) {
       const follow = !manual
@@ -301,7 +321,7 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
       if (follow && advanceGesture(display,target,dt,20)) draw()
       const yaw = follow && view.active ? (free ? track.yaw : view.yaw) : 0
       servingOffset(follow ? display : point,yaw,offset)
-      const frame = frameDispenser(camera,offset,controls.target.y,cream.height,contact)
+      const frame = frameDispenser(camera,offset,controls.target.y,cream.height,contact,yaw)
       trail.update(contact,time)
       ball.visible = ready && !cream.started && owner === undefined
       if (ball.visible) ball.position.set(contact.x,1.55,contact.y)

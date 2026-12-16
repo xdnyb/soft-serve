@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera, Vector2, Vector3 } from 'three'
 import { applyWindowView, createWindowTracker } from '../src/motion.js'
-import { frameDispenser, servingOffset } from '../src/dispenser.js'
+import { followHeight, frameDispenser, overview, servingOffset, workingDistance } from '../src/dispenser.js'
 import { fallingStream } from '../src/stream.js'
 
 test('stream enters at top center as the cone moves, tilts and fills', () => {
@@ -57,4 +57,123 @@ test('turning sideways misses even during braking, and recalibration restores th
   view.calibrate()
   point.set(0,0)
   assert.ok(turn(180)<1e-6)
+})
+
+test('working scale stays constant and the finished view fits a tall cone',()=>{
+  const camera = new PerspectiveCamera(37,390/844,.1,250)
+  const contact = new Vector2()
+  const sizes = []
+  for(const height of [1.45,5,12.7]){
+    const focus = height-1.45
+    applyWindowView(camera,{x:-.35,y:0},workingDistance,focus)
+    frameDispenser(camera,new Vector2(),focus,height,contact)
+    camera.updateMatrixWorld()
+    sizes.push(new Vector3(1,height,0).project(camera).x)
+    if(height>10) assert.ok(new Vector3(0,1.4,0).project(camera).y < -1)
+    const full = overview(height,camera.fov)
+    applyWindowView(camera,{x:-.35,y:0},full.distance,full.centerY)
+    camera.updateMatrixWorld()
+    for(const y of [-1.4,height]) assert.ok(Math.abs(new Vector3(0,y,0).project(camera).y)<.8)
+  }
+  assert.ok(Math.max(...sizes)-Math.min(...sizes)<1e-6)
+})
+
+test('missing or pausing holds focus, while lower deposits ease down to a new level',()=>{
+  let y = 0
+  for(let i=0;i<180;i++) y=followHeight(y,9,16)
+  assert.ok(y>7.7)
+  assert.equal(followHeight(y,null,500),y)
+  assert.ok(followHeight(y,2,500)>=y-.15)
+  for(let i=0;i<180;i++) y=followHeight(y,2,16)
+  assert.ok(y<.9)
+})
+
+test('the camera releases the source on a broad turn without changing contact coordinates',()=>{
+  const camera = new PerspectiveCamera(37,390/844,.1,250)
+  const contact = new Vector2(), stream = fallingStream()
+  for(const point of [new Vector2(1.2,.5),new Vector2(.96,2.99),new Vector2(-.5,0)]){
+    applyWindowView(camera,{x:-1.16,y:0},workingDistance,1)
+    const frame = frameDispenser(camera,point,1,2.4,contact)
+    assert.deepEqual(contact,point)
+    const missed = point.length()>1.1
+    stream.update(.05,new Vector3(point.x,-8,point.y),.35,frame,missed)
+    if(point.length()>2){
+      assert.equal(stream.mesh.visible,false)
+      assert.equal(camera.position.x,0)
+    } else {
+      assert.ok(stream.mesh.visible)
+      if(missed) assert.ok(camera.position.x<point.x)
+    }
+  }
+})
+
+test('free fall is vertical at steep pitch, with no outward displacement above the lip',()=>{
+  const camera = new PerspectiveCamera(37,390/844,.1,250)
+  const point = new Vector2(1.16,.41), stream = fallingStream()
+  applyWindowView(camera,{x:-1.16,y:0},workingDistance,1)
+  const frame = frameDispenser(camera,point,1,2.4,new Vector2())
+  for(let i=0;i<70;i++) stream.update(.05,new Vector3(point.x,-8,point.y),.35,frame,true)
+  const pos = stream.mesh.geometry.attributes.position
+  for(let i=0;i<pos.count;i+=37){
+    if(pos.getY(i)<1.55) continue
+    for(const axis of ['getX','getZ']){
+      const mid=(pos[axis](i)+pos[axis](i+18))/2
+      assert.ok(Math.abs(mid-(axis==='getX'?point.x:point.y))<1e-6)
+    }
+  }
+})
+
+test('turning the hand right puts the source on the left even under braking, and vice versa',()=>{
+  const camera = new PerspectiveCamera(37,390/844,.1,250)
+  const point = new Vector2()
+  for (const sign of [-1,1]) {
+    const braking = new Vector2(-sign*1.1,0)
+    for (const degrees of [43,71]) {
+      servingOffset(braking,sign*degrees*Math.PI/180,point)
+      assert.ok(sign*point.x>1)
+      applyWindowView(camera,{x:-.4,y:0},workingDistance,0)
+      const frame = frameDispenser(camera,point,0,2,new Vector2(),sign*degrees*Math.PI/180)
+      if (degrees===71) assert.equal(frame.visibility,0)
+      else assert.ok(frame.visibility>0)
+    }
+  }
+})
+
+test('a brisk sweep fades over multiple frames in either direction',()=>{
+  const camera = new PerspectiveCamera(37,390/844,.1,250)
+  for (const sign of [-1,1]) {
+    const p = new Vector2(), braking = new Vector2(-sign*1.2,0)
+    let last = 1, fading = 0
+    for (let degree=21;degree<=75;degree+=3) {
+      const yaw = sign*degree*Math.PI/180
+      servingOffset(braking,yaw,p)
+      applyWindowView(camera,{x:-.3,y:0},workingDistance,0)
+      const {visibility} = frameDispenser(camera,p,0,2,new Vector2(),yaw)
+      assert.ok(visibility<=last && last-visibility<.22)
+      if (visibility>0 && visibility<1) fading++
+      last=visibility
+    }
+    assert.ok(fading>=7)
+    assert.equal(last,0)
+  }
+})
+
+test('the source crosses the portrait edge before fading away and retraces on return',()=>{
+  const camera = new PerspectiveCamera(37,390/844,.1,250)
+  for(const sign of [-1,1]){
+    const positions = new Map()
+    for(const degree of [0,35,45,52,60,90,60,52,45,35,0]){
+      const yaw = sign*degree*Math.PI/180
+      const p = servingOffset(new Vector2(-sign*.9,0),yaw,new Vector2())
+      applyWindowView(camera,{x:-.75,y:0},workingDistance,0)
+      const frame = frameDispenser(camera,p,0,2,new Vector2(),yaw)
+      camera.updateMatrixWorld()
+      const x = sign*new Vector3(p.x,1,p.y).project(camera).x
+      if(degree===45) assert.ok(x>.65 && frame.visibility>.99)
+      if(degree===52) assert.ok(x>1 && frame.visibility>.8)
+      if(degree===90) assert.equal(frame.visibility,0)
+      if(positions.has(degree)) assert.deepEqual([x,frame.visibility],positions.get(degree))
+      positions.set(degree,[x,frame.visibility])
+    }
+  }
 })

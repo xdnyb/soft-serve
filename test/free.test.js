@@ -67,3 +67,11 @@ test('both orbit directions survive a reversal',()=>{
     }
   }
 })
+
+test('fast rightward rotation crosses north and moves the stream left before fading',()=>{
+  const {track,step} = simulated()
+  const {x}=step(0,0,75,355)
+  assert.ok(Math.abs(x)<.001)
+  for(let i=1;i<=19;i++) step(0,0,75,355-3*i)
+  assert.ok(track.yaw<-.94)
+})
