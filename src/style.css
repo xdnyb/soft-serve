@@ -93,3 +93,9 @@ button[hidden] { display: none; }
 #fallback::backdrop { background: #0005; }
 #log { display: block; width: 70vw; max-width: 480px; height: 30dvh; margin: 12px auto; user-select: text; -webkit-user-select: text; font-size: 16px; }
 #fallback button { width: 80px; border-radius: 24px; margin: auto; }
+#download { font-size: 13px; text-decoration: none; color: #0066cc; padding: 10px 12px; }
+#summary { font-weight: 400; color: #6e6e73; }
+
+#tracking:not([hidden]) { display: flex; padding: 3px; border-radius: 20px; background: #f5f5f7; }
+#tracking button { width: 86px; height: 32px; font-size: 13px; border-radius: 16px; }
+#tracking [aria-pressed="true"] { background: white; box-shadow: 0 1px 4px #0002; color: #0066cc; }

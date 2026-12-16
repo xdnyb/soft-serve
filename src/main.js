@@ -47,8 +47,13 @@ function requestDraw() {
 }
 function resize() {
   const { clientWidth: width, clientHeight: height } = canvas
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
-  renderer.setSize(width, height, false)
+  // Safari may temporarily collapse the viewport while previewing a file.
+  if (!width || !height) return
+  const ratio = Math.min(devicePixelRatio, 2)
+  if (canvas.width !== Math.floor(width*ratio) || canvas.height !== Math.floor(height*ratio)
+      || renderer.getPixelRatio() !== ratio) {
+    renderer.setDrawingBufferSize(width, height, ratio)
+  }
   camera.aspect = width / height
   camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(.29, .156 / camera.aspect)))
   camera.updateProjectionMatrix()
@@ -63,7 +68,19 @@ ball.visible = false
 scene.add(ball)
 const updateMotion = motionControl(requestDraw, reset)
 const updateServing = setupServing(scene, controls, requestDraw, reset, updateMotion.leavePreview, ball)
+// The 100dvh layout can settle after pageshow without a window resize.
+new ResizeObserver(resize).observe(canvas)
 window.addEventListener('resize', resize)
+function resume() {
+  if (document.hidden) return
+  // A pending animation frame may have been suspended during navigation.
+  if (frame !== undefined) cancelAnimationFrame(frame)
+  frame = undefined
+  resize()
+}
+window.addEventListener('pageshow', resume)
+document.addEventListener('visibilitychange', resume)
+canvas.addEventListener('webglcontextrestored', resume)
 reset()
 resize()
 

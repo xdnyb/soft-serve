@@ -1,3 +1,7 @@
 node_modules/
 dist/
 .DS_Store
+
+# Local motion captures and replay exports
+soft-serve-v*.txt
+*.csv

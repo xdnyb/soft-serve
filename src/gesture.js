@@ -1,5 +1,25 @@
 import { MathUtils, Vector2, Vector3 } from 'three'
 
+// Measure how much of the horizontal acceleration lies on one axis.
+// Opposite impulses reinforce the same axis, regardless of the line's angle.
+function strokeAxis(history, axis) {
+  let xx=0, xy=0, yy=0
+  for (const {v} of history) {
+    xx += v.x*v.x
+    xy += v.x*v.y
+    yy += v.y*v.y
+  }
+  const theta = .5*Math.atan2(2*xy,xx-yy)
+  axis.set(Math.cos(theta),Math.sin(theta))
+  let lo=0, hi=0
+  for (const {v} of history) {
+    const a = axis.dot(v)
+    lo = Math.min(lo,a)
+    hi = Math.max(hi,a)
+  }
+  return {reversed:lo<-.18 && hi>.18, alignment:Math.hypot(xx-yy,2*xy)/(xx+yy || 1)}
+}
+
 // Coordinates are relative to the horizontal heading at calibration.
 // The fixed dispenser moves opposite to the hand in cone coordinates.
 export function createGestureTracker({ frameFiltered = false } = {}) {
@@ -10,6 +30,8 @@ export function createGestureTracker({ frameFiltered = false } = {}) {
   let calibrated = false, resting = true
   let direction = 0, lastTurn, radius, omega, turnStart, peak = 0
   let start, last, raw, count, quiet = 0, moving = 0, pitch, yaw, turning = false
+  const axis = new Vector2(), line = new Vector2(), origin = new Vector2(), goal = new Vector2()
+  let straight = false
   let slowPitch, adjustingView
   function track(event, time, pose, preview = false) {
     const valid = a => [a?.x,a?.y,a?.z].every(Number.isFinite)
@@ -29,7 +51,7 @@ export function createGestureTracker({ frameFiltered = false } = {}) {
       raw = fallback
       pitch = tilt
       yaw = count = quiet = moving = peak = 0
-      turning = false
+      straight = turning = false
       history.length = 0
       for (const v of [bias,filtered,velocity,offset,display]) v.set(0,0)
     }
@@ -94,9 +116,10 @@ export function createGestureTracker({ frameFiltered = false } = {}) {
       if (hold) filtered.set(0,0)
       history.length = 0
       moving = peak = 0
-      turning = false
+      straight = turning = false
       track.mode = hold ? '观察' : '静止'
     } else {
+      if (!moving && !turning && !straight) origin.copy(offset)
       moving += dt
       // Detect sustained rotation, excluding straight-line reversals.
       if (strength >= noise && (!history.length || time-history.at(-1).time>=45)) history.push({time,v:filtered.clone()})
@@ -114,7 +137,24 @@ export function createGestureTracker({ frameFiltered = false } = {}) {
       // should not switch the estimator back to double integration.
       const consistent = span>.18 && Math.abs(angle)>.72 &&
         Math.abs(angle)>.62*total && total<span*12
-      if (consistent || (turning && span>.15 && direction*angle>.48)) {
+      const {alignment,reversed} = strokeAxis(history,axis)
+      if (straight && alignment<.68) {
+        straight = false
+        moving = peak = 0
+        origin.copy(offset)
+      }
+      // A single braking impulse also changes sign. Wait for actual
+      // reverse travel before leaving the ordinary translation integrator.
+      const reversal = span>.28 && reversed && alignment>.88
+      if (!straight && reversal && moving>.4 &&
+          strength>.18 && velocity.dot(filtered)>.002) {
+        straight = true
+        line.copy(axis)
+      }
+      const enteringArc = consistent && !reversal && (turning || alignment<.94)
+      const continuingArc = turning && span>.15 && direction*angle>.48
+      if (straight) turning = false
+      else if (enteringArc || continuingArc) {
         if (!turning) {
           turnStart = time
           radius = .58
@@ -127,7 +167,16 @@ export function createGestureTracker({ frameFiltered = false } = {}) {
         omega += (measured-omega)*(1-Math.exp(-dt/.32))
       }
       if (turning && time-lastTurn>440) turning = false
-      if (turning) {
+      if (straight) {
+        // During repeated sweeps acceleration points back towards the
+        // centre. Follow the projected component without rotating it.
+        if (axis.dot(line)<0) axis.negate()
+        line.lerp(axis,1-Math.exp(-dt/.65)).normalize()
+        const along = 1.65*Math.tanh(filtered.dot(line)*.32)
+        goal.copy(origin).addScaledVector(line,along).clampLength(0,1.65)
+        offset.lerp(goal,1-Math.exp(-dt/.085))
+        velocity.set(0,0)
+      } else if (turning) {
         moving = peak = 0
         // Follow direction promptly, but smooth radius separately. Compress
         // the effect of speed errors without forcing a fixed circle.

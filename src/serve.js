@@ -1,3 +1,4 @@
+import { createFreeTracker } from './free.js'
 import { advanceGesture, createGestureTracker, createOrbitFilter } from './gesture.js'
 import { frameDispenser, servingOffset } from './dispenser.js'
 import { createWindowTracker } from './motion.js'
@@ -10,6 +11,8 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
   const start = document.querySelector('#trial')
   const trail = createTrail()
   const copy = document.querySelector('#copy')
+  const download = document.querySelector('#download')
+  const summary = document.querySelector('#summary')
   const fallback = document.querySelector('#fallback')
   const log = document.querySelector('#log')
   let recording, report, orientationSample
@@ -27,7 +30,17 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
     }
   }
   fallback.onclose = () => { log.value = '' }
-  const newTracker = () => createGestureTracker({frameFiltered:true})
+  const tracking = document.querySelector('#tracking')
+  const [freeButton, classicButton] = tracking.querySelectorAll('button')
+  let free = true
+  function selectAlgorithm(value) {
+    free = value
+    freeButton.setAttribute('aria-pressed', String(value))
+    classicButton.setAttribute('aria-pressed', String(!value))
+  }
+  freeButton.onclick = () => selectAlgorithm(true)
+  classicButton.onclick = () => selectAlgorithm(false)
+  const newTracker = () => free ? createFreeTracker() : createGestureTracker({frameFiltered:true})
   const observe = document.querySelector('#motion')
   const status = document.querySelector('#status')
   const hint = document.querySelector('footer span')
@@ -46,6 +59,7 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
     if (finished) status.textContent = view.active && useView ? '转动手机查看成品' : '拖动查看成品'
   }
   function orient(event) {
+    recording?.orient(performance.now(),event)
     orientationSample = event
     const first = !view.active
     if (first || useView) view.receive(event)
@@ -139,8 +153,10 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
   }
   function receive(event) {
     const now = performance.now()
-    const reading = track(event,now,view.pose,!cream.started && owner === undefined)
-    recording.sample(now,event,orientationSample,reading ? track.mode : '校准',reading ?? point,contact,owner !== undefined,cream.height)
+    const preview = !cream.started && owner === undefined
+    const previousYaw = track.yaw
+    const reading = track(event,now,view.pose,preview)
+    recording.sample(now,event,preview,reading ? track.mode : '校准',track.circling,reading ?? point)
     if (!reading) {
       if (track.mode === '校准' && view.pose) {
         // Keep waiting while valid samples arrive, even if the hand is moving.
@@ -154,12 +170,12 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
           point.set(0,0)
           draw()
         }
-        const hint = Math.abs(orientationSample.beta)<20 ? '请竖起手机再握稳' : '握稳手机，正在校准'
+        const hint = !free && Math.abs(orientationSample.beta)<20 ? '请竖起手机再握稳' : '握稳手机，正在校准'
         if (status.textContent !== hint) status.textContent = hint
       }
       return
     }
-    if (!point.equals(reading)) draw()
+    if (!point.equals(reading) || previousYaw !== track.yaw) draw()
     point.copy(reading)
     clearTimeout(timeout)
     timeout = setTimeout(useManual,2500)
@@ -168,7 +184,7 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
     draw()
     ready = true
     dispense.disabled = false
-    status.textContent = '按住出料，在身前轻轻画小圈'
+    status.textContent = '按住出料，在身前轻轻移动手机'
   }
   function exit() {
     release()
@@ -177,6 +193,11 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
     ready = false
     if (!finished) {
       report = recording.exportText(performance.now())
+      const label = manual ? '手动模拟' : (free ? '自由轨迹 · ' : '原版 · ')+recording.samples+' 个采样'
+      summary.textContent = '轨迹 v2 · '+label+(recording.skipped ? ' · 超限截断' : '')
+      download.download = 'soft-serve-v2-'+Date.now()+'.txt'
+      download.href = URL.createObjectURL(new Blob([report],{type:'text/plain;charset=utf-8'}))
+      download.hidden = false
       recording = null
       trail.reset(false)
       ball.visible = false
@@ -187,6 +208,9 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
       finish.textContent = '重新制作'
       return
     }
+    URL.revokeObjectURL(download.href)
+    download.removeAttribute('href')
+    download.hidden = true
     report = orientationSample = null
     copy.hidden = true
     window.removeEventListener('deviceorientation',orient)
@@ -194,13 +218,14 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
     cream.dispose()
     cream = null
     panel.hidden = true
-    start.parentElement.hidden = hint.hidden = false
+    tracking.hidden = start.parentElement.hidden = hint.hidden = false
     status.textContent = '竖直握手机，开启后静止一秒'
     controls.target.set(0,0,0)
     reset()
   }
   finish.onclick = exit
   start.onclick = async () => {
+    tracking.hidden = true
     leavePreview()
     const api = window.DeviceMotionEvent
     const desktop = !navigator.maxTouchPoints
@@ -223,7 +248,9 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
     panel.hidden = dispense.hidden = false
     dispense.disabled = true
     finish.textContent = '完成'
-    recording = createRecording(performance.now())
+    const started = performance.now()
+    recording = createRecording(started)
+    if (free) recording.mark('free',started)
     trail.reset(true)
     contact.set(0,0)
     manual = ready = finished = false
@@ -270,12 +297,11 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
     }
     if (!finished) {
       const follow = !manual
-      const target = orbit(point,dt,circling)
+      const target = free ? point : orbit(point,dt,circling)
       if (follow && advanceGesture(display,target,dt,20)) draw()
-      servingOffset(follow ? display : point,view.active && !manual ? view.yaw : 0,offset)
+      const yaw = follow && view.active ? (free ? track.yaw : view.yaw) : 0
+      servingOffset(follow ? display : point,yaw,offset)
       const frame = frameDispenser(camera,offset,controls.target.y,cream.height,contact)
-      recording.frame(time)
-      if (manual) recording.sample(performance.now(),null,orientationSample,'手动',point,contact,owner !== undefined,cream.height)
       trail.update(contact,time)
       ball.visible = ready && !cream.started && owner === undefined
       if (ball.visible) ball.position.set(contact.x,1.55,contact.y)
@@ -284,6 +310,8 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
         last = time
         draw()
       }
+      recording.frame(time,manual,ready,owner !== undefined,point,follow ? display : point,
+        yaw,camera.rotation.x,contact,cream.height)
     }
     return true
   }

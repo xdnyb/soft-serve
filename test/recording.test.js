@@ -1,18 +1,73 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { Vector2 } from 'three'
 import { createRecording } from '../src/recording.js'
+import { replay } from '../scripts/motion-replay.mjs'
+import { createGestureTracker, createOrbitFilter, advanceGesture } from '../src/gesture.js'
+import { orientation } from '../src/motion.js'
 
-test('motion log aligns event times, sensor axes, target, drawn position and frame gaps',()=>{
+const zero = new Vector2()
+test('v2 keeps distinct sensor clocks, both acceleration sources and full precision even in bursts',()=>{
   const log=createRecording(500)
-  const sample={acceleration:{x:0,y:1,z:-.23}}
-  const pose={alpha:0,beta:88,gamma:-3}
+  const event={timeStamp:514, interval:16.67,acceleration:{x:0,y:1,z:-.23045678},
+    accelerationIncludingGravity:{x:null,y:9.8,z:0},rotationRate:{alpha:-11,beta:0,gamma:3}}
   log.mark('down',520)
-  log.frame(530)
-  log.frame(556)
-  for(const t of [560,570,660]) log.sample(t,sample,pose,'平移',{x:.2,y:.3},{x:.1,y:.2},true,1)
+  log.orient(550,{timeStamp:530,alpha:0,beta:88,gamma:-3,absolute:false})
+  for(const t of [560,560.25,561]) log.sample(t,event,false,'平移',false,zero)
+  log.frame(556,false,false,true,zero,zero,0,0,zero,1)
   log.mark('up',680)
   const text=log.exportText(700)
-  assert.match(text,/20 down .*180 up/)
-  assert.match(text,/60,A,平移,1,0,1,-0.23,0,88,-3,,,,0.2,0.3,0.1,0.2,1,2,26/)
-  assert.equal(text.split('\n').length,6)
+  assert.match(text,/O,50,30,0,88,-3,0/)
+  assert.match(text,/M,60.25,14,16.67,0,1,-0.23045678,,9.8,0,-11,0,3,0,平移,0,0,0/)
+  assert.match(text,/END,1,3,1,2$/)
+  const result=replay(text)
+  assert.deepEqual(result.events.map(e=>e.ms),[20,180])
+  assert.equal(result.frames[0].ms,56)
+  assert.throws(()=>replay(text.split('\n').slice(0,-1).join('\n')),/不完整/)
+})
+
+test('replay follows calibration, gravity fallback, circles, frame batching and reset',()=>{
+  const log=createRecording(123.75)
+  const follow=createOrbitFilter(), display=new Vector2(), point=new Vector2()
+  const pose={alpha:0,beta:90,gamma:0}
+  let t=124, track,ready
+  log.orient(t,pose)
+  for(let i=0;i<480;i++){
+    t+=8.25
+    if(i%240===0){
+      track=createGestureTracker({frameFiltered:true})
+      ready=false
+      point.set(0,0)
+      display.set(0,0)
+      if(i) log.mark('reset',t)
+    }
+    const a=i%240<90?0:.32
+    const v={x:a*Math.cos(t*.004),y:0,z:a*Math.sin(t*.004)}
+    const event=i<240?{acceleration:v}:{accelerationIncludingGravity:{...v,y:-9.81}}
+    const reading=track(event,t,orientation(pose),false)
+    log.sample(t,event,false,track.mode,track.circling,reading??point)
+    if(reading){ready=true;point.copy(reading)}
+    if(i%2===1){
+      const dt=i===1?16:16.5
+      advanceGesture(display,follow(point,dt,ready&&track.circling),dt,20)
+      log.frame(t-3,false,ready,true,point,display,0,0,display,0)
+    }
+  }
+  const result=replay(log.exportText(t))
+  assert.ok(result.frames.some(f=>Math.abs(f.shownX)>.3))
+  assert.equal(result.maxTargetError,0)
+  assert.equal(result.maxShownError,0)
+})
+
+test('manual frames stay distinct and a capped log keeps its calibration prefix',()=>{
+  const log=createRecording(0,2)
+  log.mark('manual',1)
+  const p=new Vector2(.5,-.33)
+  log.frame(20,true,true,false,p,p,0,0,p,0)
+  log.mark('down',30)
+  const result=replay(log.exportText(31))
+  assert.equal(result.skipped,1)
+  assert.equal(result.frames[0].replayX,.5)
+  assert.equal(result.maxShownError,0)
+  assert.equal(result.counts.M,0)
 })

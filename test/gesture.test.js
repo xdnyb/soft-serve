@@ -207,3 +207,30 @@ test('wide circles keep orbit tracking across the rim and still allow misses',()
   }
   assert.ok(returned)
 })
+
+test('repeated straight strokes keep their axis through noisy reversals and can return to circles',()=>{
+  for(const heading of [0,Math.PI/4,Math.PI/2]){
+    const track=createGestureTracker({frameFiltered:true})
+    const pose=orientation({alpha:0,beta:90,gamma:0})
+    const line=new Vector2(Math.cos(heading),Math.sin(heading))
+    let i=-60
+    function step(x,z){
+      const a=new Vector2(x,z).rotateAround(new Vector2(),heading)
+      return track({acceleration:{x:a.x,y:0,z:a.y}},i++*1000/60,pose)
+    }
+    while(i<0) step(0,0)
+    let min=0,max=0
+    while(i<270){
+      const t=i/60
+      const p=step(1.55*Math.cos(4.5*t),.17*Math.sin(4.5*t)+.06*Math.sin(11*t))
+      if(i<70) continue
+      assert.equal(track.circling,false)
+      assert.ok(Math.abs(p.cross(line))<.17)
+      min=Math.min(min,p.dot(line))
+      max=Math.max(max,p.dot(line))
+    }
+    assert.ok(min<-.55 && max>.55)
+    while(i<390) step(.32*Math.cos(4*i/60),.32*Math.sin(4*i/60))
+    assert.equal(track.circling,true)
+  }
+})
