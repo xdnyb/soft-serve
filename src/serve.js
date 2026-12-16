@@ -1,13 +1,13 @@
 import { createFreeTracker } from './free.js'
 import { advanceGesture, createGestureTracker, createOrbitFilter } from './gesture.js'
-import { followHeight, frameDispenser, overview, servingOffset, workingDistance } from './dispenser.js'
+import { followHeight, frameDispenser, overview, gripY, gripRoll, pourLevel, servingOffset, workingDistance } from './dispenser.js'
 import { createWindowTracker } from './motion.js'
 import { MathUtils, Vector2, Vector3, Quaternion } from 'three'
 import { createTrail } from './trail.js'
 import { createRecording } from './recording.js'
 import { createCream } from './cream.js'
 
-export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
+export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
   const start = document.querySelector('#trial')
   const trail = createTrail()
   const copy = document.querySelector('#copy')
@@ -90,7 +90,11 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
   const point = new Vector2()
   const display = new Vector2()
   const orbit = createOrbitFilter()
-  let lastFrame, focus, reveal
+  let lastFrame, focus, reveal, finalRoll
+  function lean(roll) {
+    cup.rotation.z = roll
+    cup.position.set(gripY*Math.sin(roll),gripY*(1-Math.cos(roll)),0)
+  }
   const fromPosition = new Vector3()
   const fromRotation = new Quaternion()
   const defaultMaxDistance = controls.maxDistance
@@ -157,6 +161,7 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
   function receive(event) {
     const now = performance.now()
     const preview = !cream.started && owner === undefined
+    const previousRoll = track.roll
     const previousYaw = track.yaw
     const reading = track(event,now,view.pose,preview)
     recording.sample(now,event,preview,reading ? track.mode : '校准',track.circling,reading ?? point)
@@ -178,7 +183,7 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
       }
       return
     }
-    if (!point.equals(reading) || previousYaw !== track.yaw) draw()
+    if (!point.equals(reading) || previousYaw !== track.yaw || previousRoll !== track.roll) draw()
     point.copy(reading)
     clearTimeout(timeout)
     timeout = setTimeout(useManual,2500)
@@ -206,6 +211,7 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
       ball.visible = false
       copy.hidden = false
       finished = true
+      finalRoll = cup.rotation.z
       reveal = 0
       updateViewUI()
       dispense.hidden = true
@@ -219,6 +225,7 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
     copy.hidden = true
     window.removeEventListener('deviceorientation',orient)
     view.clear()
+    lean(0)
     cream.dispose()
     cream = null
     panel.hidden = true
@@ -268,7 +275,7 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
     reveal = undefined
     lastFrame = undefined
     cream = createCream({meshInterval:1/30})
-    scene.add(cream.mesh)
+    cup.add(cream.mesh)
     controls.enabled = false
     controls.enableDamping = false
     controls.update()
@@ -310,6 +317,7 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
     if (reveal !== undefined) {
       reveal += MathUtils.clamp(dt,1,50)
       const ease = MathUtils.smoothstep(reveal,0,720)
+      lean(finalRoll*(1-ease))
       camera.position.lerp(fromPosition,1-ease)
       camera.quaternion.slerp(fromRotation,1-ease)
       if (ease===1) reveal = undefined
@@ -321,7 +329,9 @@ export function setupServing(scene, controls, draw, reset, leavePreview, ball) {
       if (follow && advanceGesture(display,target,dt,20)) draw()
       const yaw = follow && view.active ? (free ? track.yaw : view.yaw) : 0
       servingOffset(follow ? display : point,yaw,offset)
-      const frame = frameDispenser(camera,offset,controls.target.y,cream.height,contact,yaw)
+      const roll = follow && free && ready ? gripRoll(track.roll,cream.height) : 0
+      lean(roll)
+      const frame = frameDispenser(camera,offset,controls.target.y,cream.height,contact,yaw,roll,pourLevel(cream.height))
       trail.update(contact,time)
       ball.visible = ready && !cream.started && owner === undefined
       if (ball.visible) ball.position.set(contact.x,1.55,contact.y)

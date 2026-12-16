@@ -1,7 +1,7 @@
 import { createFreeTracker } from '../src/free.js'
 import { PerspectiveCamera, Vector2 } from 'three'
 import { createGestureTracker, createOrbitFilter, advanceGesture } from '../src/gesture.js'
-import { servingOffset } from '../src/dispenser.js'
+import { servingOffset, localLanding, gripRoll, pourLevel } from '../src/dispenser.js'
 import { createWindowTracker } from '../src/motion.js'
 import { schema } from '../src/recording.js'
 
@@ -84,9 +84,12 @@ export function replay(text, algorithm) {
       if (row.manual) display.copy(point)
       else advanceGesture(display,target,dt,20)
       servingOffset(display,row.manual ? 0 : free ? track.yaw : view.yaw,result)
+      const height = frames.at(-1)?.height ?? 0
+      const roll = free && ready && !row.manual ? gripRoll(track.roll,height) : 0
+      localLanding(result,roll,pourLevel(height),result)
       const error = Math.hypot(result.x-row.shownX,result.y-row.shownZ)
       maxShownError = Math.max(maxShownError,error)
-      frames.push({...row,replayX:result.x,replayZ:result.y,error})
+      frames.push({...row,roll,replayX:result.x,replayZ:result.y,error})
     }
   }
   return {algorithm,duration,skipped,counts,events,frames,maxTargetError,maxShownError}

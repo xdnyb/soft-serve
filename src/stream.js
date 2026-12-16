@@ -1,3 +1,4 @@
+import { gripY } from './dispenser.js'
 import * as THREE from 'three'
 import { wallRadius, outerLipRadius } from './cone.js'
 
@@ -18,20 +19,22 @@ export function fallingStream() {
   mesh.visible = false
   mesh.frustumCulled = false
   let travel = 0, front, velocity
-  function update(dt, contact, width, {top, visibility = 1}, missed = false) {
+  function update(dt, contact, width, {top, visibility = 1, roll = 0, sourceX = contact.x}, missed = false) {
     mesh.visible = visibility > 0
     mesh.material.opacity = visibility
     // The first tip crosses the empty space promptly. Keep the ridge
     // motion and subsequent flow independent of this initial flight.
+    const sin = Math.sin(roll), cos = Math.cos(roll)
+    const landingY = gripY+(contact.y-gripY)*cos+contact.x*sin
     if (travel === 0) {
       front = top
-      velocity = Math.max(4.6,(top-Math.max(0,contact.y))/.48)
+      velocity = Math.max(4.6,(top-Math.max(0,landingY))/.48)
     }
     travel += dt
     if (velocity < 4.6) velocity = Math.min(4.6,velocity+3*dt)
-    front = Math.max(contact.y,front-velocity*dt)
+    front = Math.max(landingY,front-velocity*dt)
     const bottom = front
-    const landed = !missed && bottom <= contact.y
+    const landed = !missed && bottom <= landingY
     if (landed) velocity = 3.2
     else if (bottom < 0) velocity = Math.min(velocity,4.6)
     if (!mesh.visible) return landed
@@ -40,8 +43,8 @@ export function fallingStream() {
       // length, including when the camera is looking down from above.
       const u = (rows-i)/rows
       const distance = (top-bottom)*u*(landed ? u : 1)
-      const y = bottom+distance
-      const phase = (top-y)*2.8 - travel*5.6
+      const worldY = bottom+distance
+      const phase = (top-worldY)*2.8 - travel*5.6
       const tip = THREE.MathUtils.smoothstep(distance,0,width)
       // A rounded foot widens briefly on contact. Its rings share the
       // axis and update clock of the falling strand, even between mesh scans.
@@ -50,15 +53,19 @@ export function fallingStream() {
       const radius = width * (landed ? Math.sqrt(foot)*(1+.12*spread) : Math.sqrt(tip))
       // Only compress the part of a grazing cross-section that touches
       // the wafer. Never steer the free stream around the cone.
-      const limit = missed ? Infinity : wallRadius(y)
-      const outside = missed ? outerLipRadius*(1-THREE.MathUtils.smoothstep(y,1.405,1.55)) : 0
       for (let j=0; j<=sides; j++) {
         const a = j*Math.PI*2/sides
         const ridge = Math.cos(6*a + phase)
         const fluting = landed ? THREE.MathUtils.smoothstep(distance,width*1.04,width*2.35) : 1
         const r = radius*(1+fluting*(.14*ridge+.025*Math.cos(phase)))
         const k = i*(sides+1)+j
-        const x = contact.x+r*Math.cos(a), z = contact.z+r*Math.sin(a)
+        // Construct horizontal rings in world space, then unrotate into
+        // the grip frame for the wafer constraints and scene graph.
+        const worldX = sourceX+r*Math.cos(a)
+        const x = worldX*cos+(worldY-gripY)*sin, z = contact.z+r*Math.sin(a)
+        const y = gripY+(worldY-gripY)*cos-worldX*sin
+        const limit = missed ? Infinity : wallRadius(y)
+        const outside = missed ? outerLipRadius*(1-THREE.MathUtils.smoothstep(y,1.405,1.55)) : 0
         const d = Math.max(.001,Math.hypot(x,z))
         const clip = Math.min(limit,Math.max(d,outside ? outside+.001 : 0))/d
         position.setXYZ(k,x*clip,y,z*clip)

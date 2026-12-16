@@ -218,3 +218,14 @@ test('the compression ring moves every frame even with a batched surface',()=>{
   }
   cream.dispose()
 })
+
+test('a tilted opening can catch or miss the same vertical source',()=>{
+  for(const sign of [-1,1]){
+    const cream = createCream()
+    const sourceX = .76
+    const frame = {top:5.2,roll:sign*.25,sourceX}
+    for(let i=0;i<85;i++) cream.step(new Vector2(sourceX,0),1/60,true,frame)
+    assert.equal(cream.started,sign<0)
+    cream.dispose()
+  }
+})

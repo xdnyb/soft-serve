@@ -7,8 +7,8 @@ import { createFreeTracker } from '../src/free.js'
 function simulated(raw = false) {
   const track = createFreeTracker()
   let time = 0
-  function step(x=0,z=0,beta=90,alpha=0,dt=16) {
-    const pose = orientation({alpha,beta,gamma:0})
+  function step(x=0,z=0,beta=90,alpha=0,dt=16,gamma=0) {
+    const pose = orientation({alpha,beta,gamma})
     const acceleration = new Vector3(x,-z,raw ? 9.81 : 0).applyQuaternion(pose.clone().invert())
     return track(raw ? {accelerationIncludingGravity: acceleration} : {acceleration},
       time+=dt,pose)?.clone()
@@ -74,4 +74,65 @@ test('fast rightward rotation crosses north and moves the stream left before fad
   assert.ok(Math.abs(x)<.001)
   for(let i=1;i<=19;i++) step(0,0,75,355-3*i)
   assert.ok(track.yaw<-.94)
+})
+
+test('opposite device acceleration conventions yield the same physical stroke',()=>{
+  const trackers = [createFreeTracker(),createFreeTracker()]
+  const pose = orientation({alpha:0,beta:90,gamma:0})
+  for(let i=0;i<55;i++){
+    const [a,b] = trackers.map((track,j)=>{
+      const sign = j ? -1 : 1, x = i<40 ? 0 : sign
+      return track({acceleration:{x,y:0,z:0},accelerationIncludingGravity:{x,y:9.81*sign,z:0}},i*16,pose)
+    })
+    if (i>41) {
+      assert.ok(a.x<0)
+      assert.ok(a.distanceTo(b)<1e-8)
+    }
+  }
+})
+
+test('bank follows the calibrated grip independently of pitch and clears after a gap',()=>{
+  const {track,step}=simulated()
+  for(let i=0;i<=90;i++) step(0,0,90-i)
+  assert.equal(track.roll,0)
+  for(const sign of [-1,1]){
+    for(let i=0;i<45;i++) step(0,0,0,0,16,-sign*30)
+    assert.ok(sign*track.roll>.2)
+    assert.ok(Math.abs(track.yaw)<.001)
+  }
+  step(0,0,90,0,500)
+  assert.equal(track.roll,0)
+})
+
+test('an isolated sideways reach holds through braking and releases on return',()=>{
+  for (const sign of [-1,1]) {
+    const {step}=simulated()
+    for(let i=0;i<40;i++) step()
+    for(let i=0;i<60;i++){
+      const p=step(sign*(i<30?.6:-.6),0,90,-sign*i*.25)
+      if(i>18) assert.ok(sign*p.x<-.18)
+    }
+    for(let i=0;i<90;i++) assert.ok(sign*step(0,0,90,-sign*15).x<-.4)
+    for(let i=0;i<60;i++) step(sign*(i<30?-.6:.6),0,90,-sign*(60-i)*.25)
+    assert.ok(Math.abs(step().x)<.12)
+    let depth=0
+    for(let i=0;i<60;i++) depth=Math.max(depth,Math.abs(step(0,1).y))
+    assert.ok(depth>.4)
+  }
+})
+
+test('a second reach with delayed heading survives braking after a short centre pause',()=>{
+  for (const sign of [-1,1]) {
+    const {step}=simulated()
+    for(let i=0;i<40;i++) step()
+    for(let i=0;i<60;i++) step(sign*(i<30?.6:-.6),0,90,-sign*i*.2)
+    for(let i=0;i<65;i++) step(0,0,90,-sign*12)
+    for(let i=0;i<60;i++) step(sign*(i<30?-.6:.6),0,90,-sign*(60-i)*.2)
+    for(let i=0;i<34;i++) step()
+    for(let i=0;i<60;i++) {
+      const p=step(sign*(i<22?-.8:.55),0,90,sign*Math.max(0,i-18)*.14)
+      if(i>18) assert.ok(sign*p.x>.1)
+    }
+    for(let i=0;i<60;i++) assert.ok(sign*step(0,0,90,sign*6).x>.2)
+  }
 })

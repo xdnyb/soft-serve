@@ -3,6 +3,80 @@ import { MathUtils, Vector2, Vector3 } from 'three'
 const valid = a => [a?.x,a?.y,a?.z].every(Number.isFinite)
 const blend = (dt,tau)=>1-Math.exp(-dt/tau)
 
+// During a sideways reach the brake pulse reverses the short integrator.
+// Use heading relative to the last steady grip only when an isolated
+// horizontal stroke and a sustained turn agree on the initial direction.
+function lateralReach(position,velocity) {
+  const out = new Vector2()
+  let base, direction, weight, still, depth, armed, peak, extent, heldX, onset, age
+  function reset() {
+    armed = false
+    onset = age = heldX = peak = extent = 0
+    base = undefined
+    direction = weight = still = depth = 0
+  }
+  reset()
+  function update(point,yaw,bank,dt,strength) {
+    base ??= yaw
+    const turn = Math.atan2(Math.sin(yaw-base),Math.cos(yaw-base))
+    const axial = Math.abs(point.x)>.18 && Math.abs(point.y)<.11
+    still = point.length()<.11 || (direction && Math.abs(turn)<.045 && strength<.12) ? still+dt : 0
+    depth = Math.abs(point.y)>.27 ? depth+dt : 0
+    // The visual blend may still be fading when the next reach starts.
+    // Listen for that stroke as soon as the grip is steady.
+    if (!direction && still>.18) {
+      onset = age = 0
+      base += turn*blend(dt,.22)
+      armed = true
+    }
+    if (depth>.075 || Math.abs(bank)>.1 || Math.abs(yaw)>.65) {
+      armed = false
+      direction = 0
+    }
+    if (armed && !direction) {
+      // Translation often leads yaw. Remember the first impulse, never
+      // start a new reach from its opposite braking impulse.
+      if (!onset && axial) onset = point.x
+      if (onset) {
+        age += dt
+        if (Math.sign(onset)*point.x>Math.abs(onset)) onset = point.x
+        if (age>.48) armed = false
+        else if (Math.abs(turn)>(Math.abs(onset)>.35 ? .014 : .03) && turn*onset>0 &&
+                 Math.abs(bank)<.07 && Math.abs(yaw)<.38) {
+          direction = Math.sign(turn)
+          peak = Math.abs(onset)
+          extent = Math.abs(turn)
+        }
+      }
+    }
+    if (direction) {
+      extent = Math.max(extent,Math.abs(turn))
+      peak = Math.max(peak,direction*point.x)
+      // Preserve the initial excursion through braking. On the way
+      // back, let the hand cross the reference in either direction.
+      const progress = Math.max(0,direction*turn)/extent
+      heldX = direction*Math.max(peak*progress,1.2*Math.tanh(2.45*direction*turn))
+      if (progress === 0) {
+        // Ignore a few degrees of overshoot when coming back to centre.
+        heldX = 1.2*Math.tanh(2.45*turn)*MathUtils.smoothstep(Math.abs(turn),.055,.16)
+      }
+      if (still>.22 && Math.abs(turn)<.045) {
+        direction = 0
+        // Discard the residual brake displacement before handing control
+        // back to the integrator. Otherwise it becomes the next onset.
+        point.x = position.x = velocity.x = 0
+        base = yaw
+        onset = age = 0
+        armed = true
+      }
+    }
+    weight += ((direction ? 1 : 0)-weight)*blend(dt,direction ? .05 : .09)
+    if (weight<.001) weight=0
+    return out.set(MathUtils.lerp(point.x,heldX,weight),point.y)
+  }
+  return {update,reset}
+}
+
 // Rotate acceleration into the initial horizontal plane. The phone's right
 // edge remains horizontal through a pitch to face-up, unlike its normal.
 export function createFreeTracker() {
@@ -10,18 +84,24 @@ export function createFreeTracker() {
   const normal = new Vector3(), anchor = new Vector3(), world = new Vector3()
   const drift = new Vector2(), bias = new Vector2(), input = new Vector2(), filtered = new Vector2()
   const velocity = new Vector2(), position = new Vector2(), point = new Vector2()
+  const reach = lateralReach(position,velocity)
+  const gravity = new Vector3()
+  let neutral, polarity, rocking
   let xx, zz, heading, raw, last, start, count, calibrated, quiet, pitch, active
   function track(event,time,pose,preview=false) {
     const fallback = !valid(event.acceleration)
     const accel = fallback ? event.accelerationIncludingGravity : event.acceleration
     if (!pose || !valid(accel)) return null
     normal.set(0,0,1).applyQuaternion(pose)
-    edge.set(1,0,0).applyQuaternion(pose).setZ(0)
+    edge.set(1,0,0).applyQuaternion(pose)
+    const bank = Math.asin(MathUtils.clamp(edge.z,-1,1))
+    edge.z = 0
     world.set(accel.x,accel.y,accel.z).applyQuaternion(pose)
     if (raw!==fallback || time-last>450) {
+      reach.reset()
       raw=fallback
       last=start=time
-      xx=zz=quiet=count=heading=track.yaw=0
+      xx=zz=quiet=count=heading=rocking=track.yaw=track.roll=0
       calibrated=active=false
       track.mode='校准'
       anchor.copy(normal)
@@ -30,7 +110,7 @@ export function createFreeTracker() {
     const dt=MathUtils.clamp((time-last)/1000,.001,.05)
     last=time
     if (!calibrated) {
-      if (edge.length()<.7 || normal.distanceTo(anchor)>.045 ||
+      if (edge.length()<.7 || normal.distanceTo(anchor)>.045 || (count && Math.abs(bank-neutral)>.045) ||
           Math.hypot(world.x,world.y)>(raw ? .55 : .38)) {
         anchor.copy(normal)
         start=time
@@ -38,9 +118,14 @@ export function createFreeTracker() {
         return null
       }
       if (!count) {
+        // Some phones report gravity down at rest, others report the
+        // upward support force. Normalize both axes once per calibration.
+        const g = event.accelerationIncludingGravity
+        polarity = valid(g) && gravity.copy(g).applyQuaternion(pose).z < -6 ? -1 : 1
         right.copy(edge).normalize()
         toward.set(right.y,-right.x,0)
       }
+      neutral = count ? neutral+(bank-neutral)/(count+1) : bank
       bias.lerp(input.set(world.dot(right),world.dot(toward)),1/++count)
       if (time-start<550 || count<6) return null
       if (bias.length()>(raw ? .24 : .135)) {
@@ -51,16 +136,24 @@ export function createFreeTracker() {
       calibrated=true
       pitch=Math.asin(MathUtils.clamp(normal.z,-1,1))
     }
+    // Elevation of the right edge is invariant under pure pitch or yaw.
+    const deltaBank = bank-neutral
+    const wrist = deltaBank*MathUtils.smoothstep(Math.abs(deltaBank),.12,.37)
+    track.roll += (.34*Math.tanh(wrist/.45)-track.roll)*blend(dt,.065)
+    if (Math.abs(track.roll)<1e-5) track.roll=0
     if (edge.length()>.65) {
       const yaw=Math.atan2(edge.dot(toward),edge.dot(right))
       const delta = Math.atan2(Math.sin(yaw-heading),Math.cos(yaw-heading))
       // Retain wrist jitter filtering, but catch up quickly on a broad sweep.
       const sweep = MathUtils.smoothstep(Math.abs(yaw),.22,.56)
-      heading += delta*blend(dt,.11-.08*sweep)
+      // A quick wrist rock also swings the projected edge. Only sustained
+      // heading changes should move the whole hand during that gesture.
+      rocking = Math.max(rocking*Math.exp(-dt/.45),MathUtils.smoothstep(Math.abs(deltaBank),.16,.38))
+      heading += delta*blend(dt,.11-.08*sweep+.42*rocking)
       heading=Math.atan2(Math.sin(heading),Math.cos(heading))
       track.yaw=-heading
     }
-    input.set(world.dot(right),world.dot(toward)).sub(bias).clampLength(0,6)
+    input.set(world.dot(right),world.dot(toward)).sub(bias).multiplyScalar(polarity).clampLength(0,6)
     const tilt=Math.asin(MathUtils.clamp(normal.z,-1,1))
     pitch+=(tilt-pitch)*blend(dt,.18)
     if(preview && Math.abs(tilt-pitch)>.03) input.set(0,0)
@@ -75,7 +168,7 @@ export function createFreeTracker() {
       drift.set(0,0)
       xx=zz=0
       if (quiet>.3) bias.addScaledVector(input,blend(dt,1.5))
-      return point
+      return reach.update(point,track.yaw,track.roll,dt,strength)
     }
     // Separate sustained sensor bias from the oscillating movement. Detect
     // rest upstream so the residual estimate cannot move a stationary cup.
@@ -98,9 +191,9 @@ export function createFreeTracker() {
     point.multiplyScalar(1-.39*strengthAlongAxis)
     const r=point.length()
     if(r>0) point.setLength(Math.min(1.65,.88*Math.tanh(r/.92)+.14*r))
-    return point
+    return reach.update(point,track.yaw,track.roll,dt,strength)
   }
-  track.yaw=0
+  track.roll=track.yaw=0
   track.circling=false
   return track
 }

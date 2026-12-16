@@ -1,6 +1,7 @@
 import { createStrand } from './strand.js'
 import { compression, createSurface } from './surface.js'
 import { fallingStream } from './stream.js'
+import { gripY } from './dispenser.js'
 import { innerProfile } from './cone.js'
 import { Vector3, MathUtils, Group } from 'three'
 
@@ -73,13 +74,48 @@ export function createCream({meshInterval = 0} = {}) {
     speed = 0
     stream.stop()
   }
+  function tiltedLanding(frame,z) {
+    // Trace the vertical source through the tilted stack. A miss at
+    // the top can still hit a lower fold or the opening. Keep the
+    // rim as the entry test before following the line into the bowl.
+    const slope = Math.tan(frame.roll)
+    const base = frame.sourceX/Math.cos(frame.roll)
+    const at = y => base+(y-gripY)*slope
+    const rim = innerProfile[0][1]
+    let level = rim
+    for (let i=samples.length-1;i>=0;i--) {
+      const s = samples[i]
+      if (s.y <= level || s.radius < .06) continue
+      const d = Math.hypot(at(s.y)-s.x,z-s.z)
+      if (d < s.radius+width && Math.hypot(at(s.y),z)<=maxOverhang) level = s.y
+    }
+    if (connected && center.y > level && Math.hypot(at(center.y)-center.x,z-center.z)<width)
+      level = center.y
+    let x = at(level)
+    if (level === rim && Math.hypot(x,z)<=mouth) {
+      const depth = connected ? Math.min(rim,center.y) : .16
+      // Where the line would strike the wall, stop at that wall.
+      let lo = depth, hi = rim
+      if (floorAt(Math.hypot(at(lo),z)) > lo || Math.hypot(at(lo),z)>mouth) {
+        for (let i=0;i<7;i++) {
+          const mid = (lo+hi)/2
+          const r = Math.hypot(at(mid),z)
+          if (r>mouth || floorAt(r)>mid) lo = mid
+          else hi = mid
+        }
+        x = at(hi)
+      } else x = at(depth)
+    }
+    return x
+  }
   function step(point, dt, pressed, frame = {top:5.2}) {
     if (!pressed) return pause()
     if (dt <= 0) return
     dt = Math.min(dt,.05)
     // Use both coordinates directly. No winding count, prescribed radius
     // or height-dependent taper. Fast strokes lay a thinner ribbon.
-    const x = point.x, z = point.y
+    const z = point.y
+    const x = frame.roll ? tiltedLanding(frame,z) : point.x
     const distance = lastX === undefined ? 0 : Math.hypot(x-lastX,z-lastZ)
     lastX = x
     lastZ = z

@@ -9,7 +9,9 @@ const canvas = document.querySelector('canvas')
 const scene = new THREE.Scene()
 const camera = new THREE.PerspectiveCamera(30, 1, .1, 250)
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true })
-scene.add(createCone(), new THREE.HemisphereLight(0xfffaff, 0xfff1e3, 1.75))
+const cup = new THREE.Group()
+cup.add(createCone())
+scene.add(cup, new THREE.HemisphereLight(0xfffaff, 0xfff1e3, 1.75))
 const key = new THREE.DirectionalLight(0xfffaf3, 2.45)
 key.position.set(-4, 5, 3)
 const rim = new THREE.DirectionalLight(0xfff5ed, 1.5)
@@ -65,9 +67,9 @@ const ball = new THREE.Mesh(
   new THREE.MeshStandardMaterial({ color: 0xfffdf6, roughness: .55 })
 )
 ball.visible = false
-scene.add(ball)
+cup.add(ball)
 const updateMotion = motionControl(requestDraw, reset)
-const updateServing = setupServing(scene, controls, requestDraw, reset, updateMotion.leavePreview, ball)
+const updateServing = setupServing(cup, controls, requestDraw, reset, updateMotion.leavePreview, ball)
 // The 100dvh layout can settle after pageshow without a window resize.
 new ResizeObserver(resize).observe(canvas)
 window.addEventListener('resize', resize)
@@ -108,4 +110,4 @@ function createShadow() {
   shadow.position.y = -1.409
   return shadow
 }
-scene.add(createShadow())
+cup.add(createShadow())

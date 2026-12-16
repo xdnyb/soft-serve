@@ -177,3 +177,21 @@ test('the source crosses the portrait edge before fading away and retraces on re
     }
   }
 })
+
+test('tilted grip moves the landing, with the stream vertical in world space',()=>{
+  const camera = new PerspectiveCamera(37,.46,.1,250)
+  for(const roll of [-.25,.25]){
+    const point = new Vector2(.1,0), contact = new Vector2()
+    applyWindowView(camera,{x:-.3,y:0},workingDistance,0)
+    const frame = frameDispenser(camera,point,0,2,contact,0,roll,2)
+    assert.ok((contact.x-point.x)*roll>0)
+    const stream = fallingStream()
+    for(let i=0;i<40;i++) stream.update(.02,new Vector3(contact.x,2,0),.35,frame)
+    const pos = stream.mesh.geometry.attributes.position
+    for(let i=0;i<pos.count;i+=37){
+      const x = (pos.getX(i)+pos.getX(i+18))/2
+      const y = (pos.getY(i)+pos.getY(i+18))/2
+      assert.ok(Math.abs(x*Math.cos(roll)-(y+.72)*Math.sin(roll)-point.x)<1e-5)
+    }
+  }
+})
