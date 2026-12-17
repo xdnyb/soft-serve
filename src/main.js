@@ -70,6 +70,19 @@ ball.visible = false
 cup.add(ball)
 const updateMotion = motionControl(requestDraw, reset)
 const updateServing = setupServing(cup, controls, requestDraw, reset, updateMotion.leavePreview, ball)
+const lab = document.querySelector('#lab-open')
+lab.onclick = async () => {
+  lab.disabled = true
+  try {
+    const { openLab } = await import('./lab/index.js')
+    if (!document.querySelector('#debug').hidden) {
+      updateMotion.leavePreview()
+      openLab()
+    }
+  } finally {
+    lab.disabled = false
+  }
+}
 // The 100dvh layout can settle after pageshow without a window resize.
 new ResizeObserver(resize).observe(canvas)
 window.addEventListener('resize', resize)
