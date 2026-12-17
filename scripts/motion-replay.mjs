@@ -36,13 +36,14 @@ function parse(text) {
 // original preview flag (whether any cream had landed) as an external input.
 export function replay(text, algorithm) {
   const {duration,skipped,start,counts,rows} = parse(text)
-  algorithm ??= rows.some(row=>row.type==='E' && row.event==='free') ? 'free' : 'classic'
-  const free = algorithm==='free'
+  algorithm ??= rows.find(row=>row.type==='E' && ['phase','free'].includes(row.event))?.event ?? 'classic'
+  const phase = algorithm==='phase'
+  const free = phase || algorithm==='free'
   const view = createWindowTracker(()=>{})
   const camera = new PerspectiveCamera()
   const orbit = createOrbitFilter()
   const point = new Vector2(), display = new Vector2(), result = new Vector2()
-  const tracker = ()=>free ? createFreeTracker() : createGestureTracker({frameFiltered:true})
+  const tracker = ()=>free ? createFreeTracker({phase}) : createGestureTracker({frameFiltered:true})
   let track = tracker(), ready = false, last, maxTargetError = 0, maxShownError = 0
   const frames = [], events = []
   for (const row of rows) {
@@ -83,7 +84,7 @@ export function replay(text, algorithm) {
       const target = free ? point : orbit(point,dt,circling)
       if (row.manual) display.copy(point)
       else advanceGesture(display,target,dt,20)
-      servingOffset(display,row.manual ? 0 : free ? track.yaw : view.yaw,result)
+      servingOffset(display,row.manual ? 0 : free ? track.yaw : view.yaw,result,phase)
       const height = frames.at(-1)?.height ?? 0
       const roll = free && ready && !row.manual ? gripRoll(track.roll,height) : 0
       localLanding(result,roll,pourLevel(height),result)

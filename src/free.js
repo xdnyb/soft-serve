@@ -1,3 +1,4 @@
+import { createPhaseResponse } from './phase.js'
 import { MathUtils, Vector2, Vector3 } from 'three'
 
 const valid = a => [a?.x,a?.y,a?.z].every(Number.isFinite)
@@ -74,12 +75,13 @@ function lateralReach(position,velocity) {
     if (weight<.001) weight=0
     return out.set(MathUtils.lerp(point.x,heldX,weight),point.y)
   }
-  return {update,reset}
+  return {update,reset,get weight(){return weight}}
 }
 
 // Rotate acceleration into the initial horizontal plane. The phone's right
 // edge remains horizontal through a pitch to face-up, unlike its normal.
-export function createFreeTracker() {
+export function createFreeTracker({phase = false} = {}) {
+  const response = phase ? createPhaseResponse() : null
   const right = new Vector3(), toward = new Vector3(), edge = new Vector3()
   const normal = new Vector3(), anchor = new Vector3(), world = new Vector3()
   const drift = new Vector2(), bias = new Vector2(), input = new Vector2(), filtered = new Vector2()
@@ -88,6 +90,10 @@ export function createFreeTracker() {
   const gravity = new Vector3()
   let neutral, polarity, rocking
   let xx, zz, heading, raw, last, start, count, calibrated, quiet, pitch, active
+  function estimate(dt,strength) {
+    const stroke = reach.update(point,track.yaw,track.roll,dt,strength)
+    return response ? response.update(filtered,stroke,dt,reach.weight,active) : stroke
+  }
   function track(event,time,pose,preview=false) {
     const fallback = !valid(event.acceleration)
     const accel = fallback ? event.accelerationIncludingGravity : event.acceleration
@@ -98,6 +104,7 @@ export function createFreeTracker() {
     edge.z = 0
     world.set(accel.x,accel.y,accel.z).applyQuaternion(pose)
     if (raw!==fallback || time-last>450) {
+      response?.reset()
       reach.reset()
       raw=fallback
       last=start=time
@@ -139,7 +146,7 @@ export function createFreeTracker() {
     // Elevation of the right edge is invariant under pure pitch or yaw.
     const deltaBank = bank-neutral
     const wrist = deltaBank*MathUtils.smoothstep(Math.abs(deltaBank),.12,.37)
-    track.roll += (.34*Math.tanh(wrist/.45)-track.roll)*blend(dt,.065)
+    track.roll += ((phase ? .23 : .34)*Math.tanh(wrist/.45)-track.roll)*blend(dt,.065)
     if (Math.abs(track.roll)<1e-5) track.roll=0
     if (edge.length()>.65) {
       const yaw=Math.atan2(edge.dot(toward),edge.dot(right))
@@ -168,7 +175,7 @@ export function createFreeTracker() {
       drift.set(0,0)
       xx=zz=0
       if (quiet>.3) bias.addScaledVector(input,blend(dt,1.5))
-      return reach.update(point,track.yaw,track.roll,dt,strength)
+      return estimate(dt,strength)
     }
     // Separate sustained sensor bias from the oscillating movement. Detect
     // rest upstream so the residual estimate cannot move a stationary cup.
@@ -191,7 +198,7 @@ export function createFreeTracker() {
     point.multiplyScalar(1-.39*strengthAlongAxis)
     const r=point.length()
     if(r>0) point.setLength(Math.min(1.65,.88*Math.tanh(r/.92)+.14*r))
-    return reach.update(point,track.yaw,track.roll,dt,strength)
+    return estimate(dt,strength)
   }
   track.roll=track.yaw=0
   track.circling=false

@@ -3,10 +3,11 @@ import { MathUtils } from 'three'
 // Approximate a hand turning around the body, relative to calibration.
 // Leave wrist-sized motions alone. Fade out acceleration during a large
 // turn so a braking impulse cannot pull the cup back under the stream.
-export function servingOffset(point, yaw, out) {
+export function servingOffset(point, yaw, out, phase = false) {
   const angle = Math.atan2(Math.sin(yaw),Math.cos(yaw))
   const degrees = Math.abs(MathUtils.radToDeg(angle))
-  const turn = MathUtils.smoothstep(degrees,14,44)
+  // Allow incidental wrist yaw before treating it as a whole-body turn.
+  const turn = MathUtils.smoothstep(degrees,phase ? 24 : 14,44)
   // Clockwise (phone toward the right) gives negative yaw. The fixed
   // source is to the LEFT of the cone. Suppress the braking impulse
   // before it can reverse the stream during a large turn.

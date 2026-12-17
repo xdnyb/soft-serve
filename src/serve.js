@@ -31,16 +31,18 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
   }
   fallback.onclose = () => { log.value = '' }
   const tracking = document.querySelector('#tracking')
-  const [freeButton, classicButton] = tracking.querySelectorAll('button')
-  let free = true
-  function selectAlgorithm(value) {
-    free = value
-    freeButton.setAttribute('aria-pressed', String(value))
-    classicButton.setAttribute('aria-pressed', String(!value))
+  const choices = tracking.querySelectorAll('button')
+  let selected = tracking.querySelector('[aria-pressed="true"]')
+  let phase, free
+  function selectAlgorithm(button) {
+    selected = button
+    phase = button.dataset.algorithm === 'phase'
+    free = phase || button.dataset.algorithm === 'free'
+    for (const choice of choices) choice.setAttribute('aria-pressed', String(choice === button))
   }
-  freeButton.onclick = () => selectAlgorithm(true)
-  classicButton.onclick = () => selectAlgorithm(false)
-  const newTracker = () => free ? createFreeTracker() : createGestureTracker({frameFiltered:true})
+  for (const button of choices) button.onclick = () => selectAlgorithm(button)
+  selectAlgorithm(selected)
+  const newTracker = () => free ? createFreeTracker({phase}) : createGestureTracker({frameFiltered:true})
   const observe = document.querySelector('#motion')
   const status = document.querySelector('#status')
   const hint = document.querySelector('footer span')
@@ -201,7 +203,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     ready = false
     if (!finished) {
       report = recording.exportText(performance.now())
-      const label = manual ? '手动模拟' : (free ? '自由轨迹 · ' : '原版 · ')+recording.samples+' 个采样'
+      const label = manual ? '手动模拟' : selected.textContent+' · '+recording.samples+' 个采样'
       summary.textContent = '轨迹 v2 · '+label+(recording.skipped ? ' · 超限截断' : '')
       download.download = 'soft-serve-v2-'+Date.now()+'.txt'
       download.href = URL.createObjectURL(new Blob([report],{type:'text/plain;charset=utf-8'}))
@@ -262,7 +264,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     finish.textContent = '完成'
     const started = performance.now()
     recording = createRecording(started)
-    if (free) recording.mark('free',started)
+    if (free) recording.mark(selected.dataset.algorithm,started)
     trail.reset(true)
     contact.set(0,0)
     manual = ready = finished = false
@@ -328,7 +330,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
       const target = free ? point : orbit(point,dt,circling)
       if (follow && advanceGesture(display,target,dt,20)) draw()
       const yaw = follow && view.active ? (free ? track.yaw : view.yaw) : 0
-      servingOffset(follow ? display : point,yaw,offset)
+      servingOffset(follow ? display : point,yaw,offset,phase)
       const roll = follow && free && ready ? gripRoll(track.roll,cream.height) : 0
       lean(roll)
       const frame = frameDispenser(camera,offset,controls.target.y,cream.height,contact,yaw,roll,pourLevel(cream.height))
