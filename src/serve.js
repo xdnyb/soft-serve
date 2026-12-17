@@ -30,6 +30,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     }
   }
   fallback.onclose = () => { log.value = '' }
+  const debug = document.querySelector('#debug')
   const tracking = document.querySelector('#tracking')
   const choices = tracking.querySelectorAll('button')
   let selected = tracking.querySelector('[aria-pressed="true"]')
@@ -42,6 +43,13 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
   }
   for (const button of choices) button.onclick = () => selectAlgorithm(button)
   selectAlgorithm(selected)
+  let debugging = false
+  debug.onclick = () => {
+    debugging = !debugging
+    debug.setAttribute('aria-pressed',String(debugging))
+    tracking.hidden = !debugging
+    if (!debugging) selectAlgorithm(tracking.querySelector('[data-algorithm="phase"]'))
+  }
   const newTracker = () => free ? createFreeTracker({phase}) : createGestureTracker({frameFiltered:true})
   const observe = document.querySelector('#motion')
   const status = document.querySelector('#status')
@@ -70,8 +78,8 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
   recenter.onclick = () => {
     view.calibrate()
     if (!finished) {
-      recording.mark('reset',performance.now())
-      trail.reset(true)
+      recording?.mark('reset',performance.now())
+      trail.reset(true,debugging)
     }
     if (!finished && !manual) {
       release()
@@ -105,7 +113,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
   const origin = new Vector2()
 
   function release() {
-    if (owner !== undefined) recording.mark('up',performance.now())
+    if (owner !== undefined) recording?.mark('up',performance.now())
     cream?.pause()
     owner = undefined
     delete dispense.dataset.held
@@ -115,7 +123,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
   function press(id) {
     if (!ready || finished || owner !== undefined) return
     owner = id
-    recording.mark("down",performance.now())
+    recording?.mark("down",performance.now())
     last = performance.now()
     dispense.dataset.held = ''
     dispense.textContent = '松开停止'
@@ -154,7 +162,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     window.removeEventListener('devicemotion', receive)
     clearTimeout(timeout)
     release()
-    recording.mark("manual",performance.now())
+    recording?.mark("manual",performance.now())
     manual = ready = true
     point.set(0,0)
     dispense.disabled = false
@@ -166,7 +174,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     const previousRoll = track.roll
     const previousYaw = track.yaw
     const reading = track(event,now,view.pose,preview)
-    recording.sample(now,event,preview,reading ? track.mode : '校准',track.circling,reading ?? point)
+    recording?.sample(now,event,preview,reading ? track.mode : '校准',track.circling,reading ?? point)
     if (!reading) {
       if (track.mode === '校准' && view.pose) {
         // Keep waiting while valid samples arrive, even if the hand is moving.
@@ -190,7 +198,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     clearTimeout(timeout)
     timeout = setTimeout(useManual,2500)
     if (ready) return
-    recording.mark('ready',now)
+    recording?.mark('ready',now)
     draw()
     ready = true
     dispense.disabled = false
@@ -201,7 +209,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     clearTimeout(timeout)
     window.removeEventListener('devicemotion', receive)
     ready = false
-    if (!finished) {
+    if (recording) {
       report = recording.exportText(performance.now())
       const label = manual ? '手动模拟' : selected.textContent+' · '+recording.samples+' 个采样'
       summary.textContent = '轨迹 v2 · '+label+(recording.skipped ? ' · 超限截断' : '')
@@ -209,9 +217,11 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
       download.href = URL.createObjectURL(new Blob([report],{type:'text/plain;charset=utf-8'}))
       download.hidden = false
       recording = null
+      copy.hidden = false
+    }
+    if (!finished) {
       trail.reset(false)
       ball.visible = false
-      copy.hidden = false
       finished = true
       finalRoll = cup.rotation.z
       reveal = 0
@@ -220,7 +230,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
       finish.textContent = '重新制作'
       return
     }
-    URL.revokeObjectURL(download.href)
+    if (download.hasAttribute('href')) URL.revokeObjectURL(download.href)
     download.removeAttribute('href')
     download.hidden = true
     report = orientationSample = null
@@ -232,14 +242,15 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     cream = null
     panel.hidden = true
     controls.maxDistance = defaultMaxDistance
-    tracking.hidden = start.parentElement.hidden = hint.hidden = false
+    tracking.hidden = !debugging
+    debug.hidden = start.parentElement.hidden = hint.hidden = false
     status.textContent = '竖直握手机，开启后静止一秒'
     controls.target.set(0,0,0)
     reset()
   }
   finish.onclick = exit
   start.onclick = async () => {
-    tracking.hidden = true
+    debug.hidden = tracking.hidden = true
     leavePreview()
     const api = window.DeviceMotionEvent
     const desktop = !navigator.maxTouchPoints
@@ -263,9 +274,9 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     dispense.disabled = true
     finish.textContent = '完成'
     const started = performance.now()
-    recording = createRecording(started)
-    if (free) recording.mark(selected.dataset.algorithm,started)
-    trail.reset(true)
+    recording = debugging ? createRecording(started) : null
+    if (free) recording?.mark(selected.dataset.algorithm,started)
+    trail.reset(true,debugging)
     contact.set(0,0)
     manual = ready = finished = false
     useView = true
@@ -334,7 +345,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
       const roll = follow && free && ready ? gripRoll(track.roll,cream.height) : 0
       lean(roll)
       const frame = frameDispenser(camera,offset,controls.target.y,cream.height,contact,yaw,roll,pourLevel(cream.height))
-      trail.update(contact,time)
+      if (debugging) trail.update(contact,time)
       ball.visible = ready && !cream.started && owner === undefined
       if (ball.visible) ball.position.set(contact.x,1.55,contact.y)
       if (owner !== undefined) {
@@ -342,7 +353,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
         last = time
         draw()
       }
-      recording.frame(time,manual,ready,owner !== undefined,point,follow ? display : point,
+      recording?.frame(time,manual,ready,owner !== undefined,point,follow ? display : point,
         yaw,camera.rotation.x,contact,cream.height)
     }
     return true

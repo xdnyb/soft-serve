@@ -9,6 +9,11 @@
 </head>
 <body>
   <h1>Soft Serve</h1>
+  <button id="debug" aria-label="调试模式" aria-pressed="false" aria-controls="tracking" title="调试模式">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M8 3h8M10 3v6L4 19a1.4 1.4 0 0 0 1.25 2h13.5A1.4 1.4 0 0 0 20 19L14 9V3M8 14h8"/>
+    </svg>
+  </button>
   <div id="trace" hidden>
     <svg viewBox="-70 -70 140 140" aria-label="相对筒口的落点轨迹">
       <circle r="51.7" stroke="#e4e4e8" fill="#fafafa"/>
@@ -21,7 +26,7 @@
   <canvas aria-label="三维空甜筒，拖动旋转，双指或滚轮缩放"></canvas>
   <footer>
     <a id="download" hidden><b id="summary"></b>　保存文件 ↓</a>
-    <div id="tracking" role="group" aria-label="制作时的体感算法">
+    <div id="tracking" role="group" aria-label="制作时的体感算法" hidden>
       <button data-algorithm="phase" aria-pressed="true">落点实验</button>
       <button data-algorithm="free" aria-pressed="false">自由轨迹</button>
       <button data-algorithm="classic" aria-pressed="false">原版</button>

@@ -96,6 +96,15 @@ button[hidden] { display: none; }
 #download { font-size: 13px; text-decoration: none; color: #0066cc; padding: 10px 12px; }
 #summary { font-weight: 400; color: #6e6e73; }
 
+#debug {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 12px);
+  right: calc(env(safe-area-inset-right) + 12px);
+  color: #6e6e73;
+  background: transparent;
+}
+#debug:hover { background: #f5f5f7; }
+#debug[aria-pressed="true"] { color: #0066cc; background: #e8f2ff; }
 #tracking:not([hidden]) { display: flex; padding: 3px; border-radius: 20px; background: #f5f5f7; }
 #tracking button { width: 86px; height: 32px; font-size: 13px; border-radius: 16px; }
 #tracking [aria-pressed="true"] { background: white; box-shadow: 0 1px 4px #0002; color: #0066cc; }
