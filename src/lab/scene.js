@@ -60,7 +60,11 @@ function makePlate() {
     mark.rotation.y = angle
     group.add(mark)
   }
-  const floor = new T.Mesh(new T.CircleGeometry(r*1.6,96),new T.ShadowMaterial({opacity:.11}))
+  // Draw the shadow into the clear background first. Otherwise the
+  // transparent receiver draws a seam across cream falling through it.
+  const floor = new T.Mesh(new T.CircleGeometry(r*1.6,96),
+    new T.ShadowMaterial({opacity:.11,transparent:false,depthWrite:false}))
+  floor.renderOrder = -1
   floor.rotation.x = -Math.PI/2
   floor.position.y = -.5
   floor.receiveShadow = true

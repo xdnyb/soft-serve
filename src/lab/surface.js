@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { radius } from './rod.js'
+import { breakRatio, plateRadius, plateThickness, radius } from './rod.js'
 
 const sides = 36
 const profile = Array.from({length:sides}, (_,i) => {
@@ -45,21 +45,31 @@ export function creamSurface() {
     normal.applyAxisAngle(tangent,twist)
     return twist
   }
-  let count, indices, positions
+  let count, indices, positions, scratch, plate
   function allocate(rings) {
     if (positions?.count >= rings*sides) return
     geometry.dispose()
     positions = new T.BufferAttribute(new Float32Array(rings*sides*3),3).setUsage(T.DynamicDrawUsage)
+    scratch = new Float32Array(positions.array.length)
     geometry.setAttribute('position',positions)
     geometry.setAttribute('normal',new T.BufferAttribute(new Float32Array(positions.array.length),3))
     indices = new T.BufferAttribute(new Uint16Array(rings*sides*6),1).setUsage(T.DynamicDrawUsage)
     geometry.setIndex(indices)
   }
-  function ring(p,size,first=false,axis=tangent,radial=normal) {
+  const flatUp = new T.Vector3()
+  function ring(p,size,flatten=0,first=false,axis=tangent,radial=normal) {
     binormal.crossVectors(axis,radial)
+    // Project gravity onto the cross section. Scale the two axes by
+    // reciprocal factors to keep its area and the six ridges intact.
+    flatUp.copy(up).addScaledVector(axis,-axis.y)
+    const height = 1-flatten*flatUp.lengthSq()
+    const spread = 1/height
+    flatUp.normalize()
     for (let i=0; i<sides; i++) {
       const [u,v] = profile[i]
       offset.copy(radial).multiplyScalar(u*size).addScaledVector(binormal,v*size)
+      const vertical = offset.dot(flatUp)
+      offset.multiplyScalar(spread).addScaledVector(flatUp,vertical*(height-spread))
       positions.setXYZ(count,p.x+offset.x,p.y+offset.y,p.z+offset.z)
       const next = i === sides-1 ? count-sides+1 : count+1
       const j = count*6, triangles = indices.array
@@ -74,58 +84,168 @@ export function creamSurface() {
     }
   }
 
+  // The collision proxy is narrower than the six flutes. Use a common
+  // supporting plane for the whole ring, rotating around the rim from
+  // top to side to underside. A hanging flute can then stay below y=0.
+  function fitPlate(start) {
+    // Opposite vertices remain symmetric after lengthwise smoothing.
+    center.fromBufferAttribute(positions,start)
+      .lerp(offset.fromBufferAttribute(positions,start+sides/2),.5)
+    const {x,y,z} = center.sub(plate)
+    if (y>2*radius || y< -plateThickness-2*radius) return
+    const r = Math.sqrt(x*x+z*z)
+    const outside = r-plateRadius
+    if (outside>2*radius) return
+    const top = y>=-plateThickness/2
+    const vertical = top ? y : -plateThickness-y
+    // Turn the plane over the rounded lip, including the small rings
+    // at a torn tip whose centers can come very close to the corner.
+    const lip = .15
+    if (outside> -lip && vertical> -lip) {
+      side.set(x*(outside+lip)/r,(top ? 1 : -1)*(vertical+lip),z*(outside+lip)/r).normalize()
+    } else if (outside>vertical) {
+      side.set(x/r,0,z/r)
+    } else {
+      side.set(0,top ? 1 : -1,0)
+    }
+    // Leave 0.4 mm radially for the triangles spanning adjacent rings
+    // to cut the corner. Contact on the flat top still sits at y=0.
+    const plane = side.dot(plate)+(plateRadius+.04)*Math.hypot(side.x,side.z)
+      + (top ? 0 : -plateThickness*side.y)
+    for (let j=start;j<start+sides;j++) {
+      offset.fromBufferAttribute(positions,j)
+      const gap = side.dot(offset)-plane
+      if (gap<0) {
+        offset.addScaledVector(side,-gap)
+        positions.setXYZ(j,offset.x,offset.y,offset.z)
+      }
+    }
+  }
+
+  // Smooth *along* each ridge, never around the star profile or across
+  // a tear. Pin the narrowest ring so a nearly broken neck stays fine.
+  function smoothRidges(start,end) {
+    const stride = sides*3
+    const data = positions.array
+    for (let pass=0;pass<2;pass++) {
+      const src = pass ? scratch : data, dst = pass ? data : scratch
+      for (let i=start*3;i<end*3;i++) {
+        dst[i] = i<(start+sides)*3 || i>=(end-sides)*3 ? src[i] :
+          .25*(src[i-stride]+2*src[i]+src[i+stride])
+      }
+    }
+  }
+
+  // A broken end points towards the former neck, not necessarily along
+  // the last intact link. Keep the flutes aligned through that turn.
+  function tornCap(node,size,first) {
+    const {p,tip,width} = node
+    const cap = size*width
+    if (first) ring(center.copy(p).add(tip.offset),0,0,true)
+    else ring(center.copy(p).addScaledVector(tip.offset,.32),cap*.73,node.flatten)
+    ring(center.copy(p).addScaledVector(tip.offset,.68),cap*.34,node.flatten)
+    if (first) ring(center.copy(p).addScaledVector(tip.offset,.32),cap*.73,node.flatten)
+    else ring(center.copy(p).add(tip.offset),0)
+  }
+
   function drawStrand(strand, pouring, height) {
     const nodes = strand.nodes
     if (!nodes.length) return
     const tail = nodes.at(-1).p
+    const {finish} = strand
     const size = strand.radius
+    let start = count
     tangent.copy(up).negate()
     normal.set(1,0,0)
     if (pouring) {
       center.set(0,height+.08,0)
-      ring(center,radius,true)
+      ring(center,radius,0,true)
+    } else if (finish) {
+      const {offset:pull,pinch} = finish
+      align(side.copy(pull).negate())
+      // Keep the mouth inside the bore until it has narrowed to a point.
+      const opening = 1-T.MathUtils.smoothstep(pinch,0,1)
+      ring(center.copy(tail).add(pull).addScaledVector(up,.08*opening),size*opening,0,true)
+      ring(center.copy(tail).addScaledVector(pull,.63),size*(1-.74*pinch))
+      ring(center.copy(tail).addScaledVector(pull,.3),size*(1-.5*pinch))
+    } else if (nodes.at(-1).tip) {
+      align(side.copy(nodes.at(-1).tip.offset).negate())
+      tornCap(nodes.at(-1),size,true)
     } else {
       if (nodes.length>1) align(side.subVectors(nodes.at(-2).p,tail))
       transport(nodes.at(-1))
       const cap = size*nodes.at(-1).width
-      ring(center.copy(tail).addScaledVector(tangent,-cap*.7),0,true)
-      ring(center.copy(tail).addScaledVector(tangent,-cap*.45),cap*.7)
+      ring(center.copy(tail).addScaledVector(tangent,-cap*.7),0,0,true)
+      ring(center.copy(tail).addScaledVector(tangent,-cap*.45),cap*.7,nodes.at(-1).flatten)
     }
-    let previousSize
+    let previousSize, previousFlatten
     for (let i=nodes.length-1;i>=0;i--) {
       const p = nodes[i].p
       const a = nodes[i+1]?.p ?? p, b = nodes[i-1]?.p ?? p
       const distance = p.distanceTo(a)+p.distanceTo(b)
       const rest = (nodes[i+1]?.length ?? 0) + nodes[i].length
-      const scale = nodes[i].width*(distance ? T.MathUtils.clamp(Math.sqrt(rest/distance),.72,1.13) : 1)
+      // The solver already accounts for stretching at a neck.
+      let scale = nodes[i].width<1 ? nodes[i].width :
+        distance ? T.MathUtils.clamp(Math.sqrt(rest/distance),.72,1.13) : 1
+      if (finish && i===nodes.length-1) scale *= 1-.28*finish.pinch
       // Uniform quadratic spline, sampled at knots and half-knots.
       if (i<nodes.length-1) {
         align(side.subVectors(p,a))
         midTangent.copy(tangent)
         midNormal.copy(normal)
       }
-      align(side.subVectors(b,a))
+      // Use the unextended lengths at a turn. One long link shouldn't
+      // swing the entire end section or drag its center into the waist.
+      const incoming = 1/(nodes[i+1]?.draw ?? 1), outgoing = 1/nodes[i].draw
+      side.subVectors(p,a).multiplyScalar(incoming).addScaledVector(offset.subVectors(b,p),outgoing)
+      if (nodes[i].tip) side.addScaledVector(nodes[i].tip.offset,i===0 ? 1 : -1)
+      if (finish && i===nodes.length-1) side.sub(finish.offset)
+      align(side)
       const twist = transport(nodes[i])
       if (i<nodes.length-1) {
         midNormal.applyAxisAngle(midTangent,twist*.5)
-        ring(center.lerpVectors(p,a,.5),(previousSize+size*scale)*.5,false,midTangent,midNormal)
+        const average = (previousSize+size*scale)*.5
+        const flatten = (previousFlatten+nodes[i].flatten)*.5
+        if (nodes[i+1].draw>1) {
+          const ratio = Math.max(1,p.distanceTo(a)/nodes[i+1].length)
+          const waist = size/Math.sqrt(ratio)
+          // Ease into the two tapered caps before the mesh separates.
+          const pinch = T.MathUtils.smoothstep(ratio,breakRatio*.6,breakRatio)
+          const shoulder = T.MathUtils.lerp(waist,average*.44,pinch)
+          ring(center.lerpVectors(a,p,.3),shoulder,flatten,false,midTangent,midNormal)
+          ring(center.lerpVectors(a,p,.5),waist*waist/average*(1-.9*pinch),flatten,false,midTangent,midNormal)
+          smoothRidges(start,count)
+          start = count-sides
+          ring(center.lerpVectors(a,p,.7),shoulder,flatten,false,midTangent,midNormal)
+        } else ring(center.lerpVectors(p,a,.5),average,flatten,false,midTangent,midNormal)
       }
-      center.copy(p).multiplyScalar(.75).addScaledVector(a,.125).addScaledVector(b,.125)
+      center.copy(p).multiplyScalar(1-.125*(incoming+outgoing))
+        .addScaledVector(a,.125*incoming).addScaledVector(b,.125*outgoing)
       if (i===0 || i===nodes.length-1) center.copy(p)
-      ring(center,size*scale)
+      ring(center,size*scale,nodes[i].flatten)
       previousSize = size*scale
+      previousFlatten = nodes[i].flatten
     }
-    const cap = size*nodes[0].width
-    ring(center.copy(nodes[0].p).addScaledVector(tangent,cap*.5),cap*.78)
-    ring(center.copy(nodes[0].p).addScaledVector(tangent,cap*.75),0)
+    if (nodes[0].tip) {
+      align(side.copy(nodes[0].tip.offset))
+      tornCap(nodes[0],size,false)
+    } else {
+      const cap = size*nodes[0].width
+      ring(center.copy(nodes[0].p).addScaledVector(tangent,cap*.5),cap*.78,nodes[0].flatten)
+      ring(center.copy(nodes[0].p).addScaledVector(tangent,cap*.75),0)
+    }
+    smoothRidges(start,count)
   }
 
   function update(model) {
     count = 0
-    const rings = model.strands.reduce((sum,s)=>sum+2*s.nodes.length+3,0)
+    plate = model.plate
+    const rings = model.strands.reduce((sum,s)=>sum+2*s.nodes.length+3+
+      (s.neck!=null ? 2 : 0)+(s.nodes[0]?.tip ? 1 : 0)+(s.nodes.at(-1)?.tip || s.finish ? 1 : 0),0)
     if (rings) {
       allocate(Math.ceil(rings/64)*64)
       for (const strand of model.strands) drawStrand(strand,strand===model.active,model.nozzle)
+      for (let i=0;i<count;i+=sides) fitPlate(i)
       indices.array.fill(0,count*6)
       indices.needsUpdate = positions.needsUpdate = true
       geometry.computeVertexNormals()

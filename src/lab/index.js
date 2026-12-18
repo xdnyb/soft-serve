@@ -22,6 +22,7 @@ dialog.innerHTML = `
   <div class="stage">
     <canvas aria-label="拖动平台，观察奶油下落和折叠"></canvas>
     <div class="meter"><small>累计出料</small><div><b>0.0</b> mL</div><time>0.0 s</time></div>
+    <label class="bonding">临时黏结<input type="checkbox" role="switch" name="bonding"></label>
     <div class="help"></div>
   </div>
   <section>
@@ -47,7 +48,8 @@ function refresh() {
   feed.disabled = model.full
   feed.toggleAttribute('data-held',!!model.active)
   feed.textContent = model.full ? '已达上限' : model.active ? '松开停止' : '按住出料'
-  get('.help').textContent = model.full ? '本轮实验已满，清空后可以继续' : hint
+  const showHint = !model.active && model.volume === 0
+  get('.help').textContent = model.full ? '本轮实验已满，清空后可以继续' : showHint ? hint : ''
 }
 
 function advance() {
@@ -155,7 +157,15 @@ get('.clear').onclick = () => {
   clear()
   feed.focus()
 }
+const bonding = get('input[name=bonding]')
+bonding.onchange = () => {
+  advance()
+  model.settings.bonding = bonding.checked
+  wake()
+}
 function resetSettings() {
+  bonding.checked = defaults.bonding
+  bonding.onchange()
   for (const [key,,,,,unit] of settings) {
     const input = get('input[name='+key+']')
     input.value = defaults[key]
