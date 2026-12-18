@@ -12,6 +12,9 @@ const area = Math.PI * radius ** 2
 const gravity = 220
 const spillDepth = -6
 const tipRecovery = .22
+// A small amount can cling to the lip between taps. No flow while held
+// there. Once it starts to pinch off it cannot be reclaimed by a new pour.
+const lipTime = .23
 export const breakRatio = 4.7
 export const limit = 260
 const delta = new Vector3()
@@ -98,12 +101,15 @@ function settleNode(n, wake) {
 // elastic response and survives unloading.
 function deform(nodes, hard) {
   const weight = gravity*step**2
-  const capacity = .38-.22*hard
+  // A detached drop can spread in both horizontal directions. Let its
+  // weight flatten the base instead of stacking rigid spheres.
+  const drop = nodes.length===1 && !!nodes[0].strand.finish
+  const capacity = drop ? .61-.32*hard : .38-.22*hard
   for (let i=0; i<nodes.length; i++) {
     const n = nodes[i]
     const prev = nodes[i-1] ?? n, next = nodes[i+1] ?? n
     const pressure = (.5*n.load+.25*(prev.load+next.load))/weight
-    const compression = capacity*pressure/(pressure+2)
+    const compression = capacity*pressure/(pressure+(drop ? .75 : 2))
     const target = Math.max(n.imprint,compression)
     const change = target-n.flatten
     // A firm strand has less travel. A fixed threshold can swallow most
@@ -123,6 +129,10 @@ function deform(nodes, hard) {
 // the strand, never along its length. Keep the existing soft overlap.
 function contactRadius(n,normal) {
   const radius = n.strand.radius*n.width
+  if (n.strand.nodes.length===1) {
+    const h = n.height
+    return radius/Math.sqrt(h+(1/(h*h)-h)*normal.y**2)
+  }
   if (n.height===1) return radius
   const sideways = normal.dot(n.lateral)
   // A compressed contact patch has less give than the original ridges.
@@ -220,7 +230,7 @@ function solveBond({a,b,axis,reach,grip}) {
 
 // Rounded lower edge of the nozzle. The emerging material immediately
 // inside the bore is handled by the feed constraint instead.
-function avoidNozzle(p, height) {
+function avoidNozzle(p, height, radius) {
   if (p.y < height-radius) return
   const r = Math.hypot(p.x,p.z)
   const wall = .86 + .28*Math.min(1.9,Math.max(0,p.y-height))
@@ -357,13 +367,19 @@ function finishPour(strand,nozzle,restart) {
   // direction: sideways motion and the last fold determine the result.
   finish.age += step
   const t = Math.min(1,finish.age/.24)
-  const along = delta.subVectors(end.p,strand.nodes.at(-2).p).normalize()
+  const along = strand.nodes.length===1 ? delta.set(0,1,0) :
+    delta.subVectors(end.p,strand.nodes.at(-2).p).normalize()
   const length = finish.release.length()
   finish.offset.copy(finish.release).multiplyScalar(.48)
     .addScaledVector(along,.52*length)
   finish.offset.y -= .22*length
   finish.offset.lerp(finish.release,(1-t)**3)
   finish.done = t===1
+}
+
+function closeValve(strand,nozzle) {
+  const offset = new Vector3(0,nozzle,0).sub(strand.nodes.at(-1).p)
+  strand.finish = {offset,age:0,pinch:0,done:false}
 }
 
 // A hanging loop can carry tension briefly, but can't tow the whole
@@ -444,12 +460,20 @@ export class CreamLab {
     this.bonds = []
     this.volume = this.seconds = this.remainder = 0
     this.active = null
+    this.pending = null
+    this.lipRemaining = 0
     this.full = false
     this.nozzle = this.settings.gap
   }
 
   press() {
     if (this.active || this.full) return
+    if (this.pending) {
+      this.active = this.pending
+      this.pending = null
+      this.lipRemaining = 0
+      return
+    }
     this.active = { nodes: [], feed: 0, headLength: 0, length: 0, radius: 0 }
     this.strands.push(this.active)
   }
@@ -458,11 +482,10 @@ export class CreamLab {
     if (!this.active) return
     const {nodes} = this.active
     if (!nodes.length) this.strands.pop()
-    // A tap shorter than two links still falls as a small bead.
-    if (nodes.length>=3) {
-      const offset = new Vector3(0,this.nozzle,0).sub(nodes.at(-1).p)
-      this.active.finish = {offset,age:0,pinch:0,done:false}
-    }
+    else if (nodes.length<3) {
+      this.pending = this.active
+      this.lipRemaining = lipTime
+    } else closeValve(this.active,this.nozzle)
     this.active = null
   }
 
@@ -475,7 +498,7 @@ export class CreamLab {
   }
 
   get moving() {
-    return !!this.active || !this.plate.equals(this.target) || this.nozzle !== this.settings.gap
+    return !!this.active || !!this.pending || !this.plate.equals(this.target) || this.nozzle !== this.settings.gap
       || this.strands.some(s=>(s.finish && !s.finish.done) || s.nodes.some(n=>n.p.y>spillDepth &&
         (!n.sleeping || n.tip?.age<tipRecovery)))
   }
@@ -489,13 +512,20 @@ export class CreamLab {
     this.plate.add(shift)
     this.nozzle += Math.max(-step*8,Math.min(step*8,gap-this.nozzle))
 
+    if (this.pending) {
+      this.lipRemaining -= step
+      if (this.lipRemaining<=0) {
+        closeValve(this.pending,this.nozzle)
+        this.pending = null
+      }
+    }
     if (this.active) {
       const strand = this.active
       const speed = flow / area
       this.seconds += step
       this.volume += step * flow
       strand.length += step * speed
-      // Very short taps form a bead smaller than the bore.
+      // Bound the radius by the metered volume until the bore fills.
       strand.radius = Math.min(radius,Math.cbrt(.75*radius**2*strand.length))
       strand.feed += step * speed
       if (!strand.nodes.length || strand.feed >= spacing) {
@@ -514,7 +544,8 @@ export class CreamLab {
         const a = strand.nodes[i-1]?.old ?? n.p, b = strand.nodes[i+1]?.p ?? n.p
         n.lateral.set(b.z-a.z,0,a.x-b.x)
         const horizontal = n.lateral.lengthSq()
-        n.height = 1-n.flatten*horizontal/Math.max(.01,a.distanceToSquared(b))
+        n.height = strand.nodes.length===1 ? 1-n.flatten :
+          1-n.flatten*horizontal/Math.max(.01,a.distanceToSquared(b))
         n.lateral.normalize()
         n.load = 0
         n.old.copy(n.p)
@@ -549,8 +580,9 @@ export class CreamLab {
         unbond(this.bonds,i)
       }
     }
-    const tip = this.active?.nodes.at(-1)
-    const neck = this.active?.nodes.at(-2)
+    const attached = this.active ?? this.pending
+    const tip = attached?.nodes.at(-1)
+    const neck = attached?.nodes.at(-2)
     const bendAlpha = 14 * Math.pow(.025,hard)
     for (let pass=0; pass<10; pass++) {
       for (const strand of this.strands) solveLinks(strand.nodes,bendAlpha)
@@ -563,14 +595,15 @@ export class CreamLab {
         const p = n.p
         // A severed end can be pressed sideways inside the opening.
         // Ease it past the lip before applying the outer wall constraint.
-        if (n.inBore && n.strand !== this.active && p.y > this.nozzle-radius) {
-          p.y = Math.min(p.y,Math.max(this.nozzle-radius,n.old.y-step*8))
+        const clearance = n.strand.radius
+        if (n.inBore && n.strand !== attached && p.y > this.nozzle-clearance) {
+          p.y = Math.min(p.y,Math.max(this.nozzle-clearance,n.old.y-step*8))
         }
-        if (n.inBore && (p.y <= this.nozzle-radius ||
-            (n.strand === this.active && p.x*p.x+p.z*p.z > .09))) n.inBore = false
+        if (n.inBore && (p.y <= this.nozzle-clearance ||
+            (n.strand === attached && p.x*p.x+p.z*p.z > .09))) n.inBore = false
         if (!n.inBore && n !== tip && n !== neck) {
           const y = p.y
-          avoidNozzle(p,this.nozzle)
+          avoidNozzle(p,this.nozzle,clearance)
           n.load += Math.max(0,y-p.y)
         }
         projectPlate(n,this.plate,shift,hard,stick)
@@ -579,7 +612,7 @@ export class CreamLab {
       if (tip) {
         // A slight outlet imperfection breaks the symmetry of an exactly
         // vertical column. No lateral path, folding period or angle is prescribed.
-        const depth = this.active.feed
+        const depth = attached.feed
         tip.p.set(.012*depth,this.nozzle-depth,.004*depth)
         if (neck) {
           const length = depth + spacing

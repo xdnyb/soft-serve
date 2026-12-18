@@ -43,20 +43,26 @@
   font-size: 13px;
   text-align: center;
 }
-#cream-lab .bonding {
+#cream-lab .fps { display: block; }
+#cream-lab .options {
   position: absolute;
   top: 6%;
   right: 6%;
+  display: grid;
+  justify-items: end;
+  margin-top: -10px;
+  color: #61636b;
+}
+#cream-lab .options label {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 10px 0;
-  margin-top: -10px;
   font-size: 13px;
   color: #61636b;
   cursor: pointer;
 }
-#cream-lab .bonding input {
+#cream-lab :is(.options,.earlier) input {
   appearance: none;
   margin: 0;
   width: 38px;
@@ -67,8 +73,8 @@
   cursor: pointer;
   touch-action: manipulation;
 }
-#cream-lab .bonding input:checked { background: var(--blue); }
-#cream-lab .bonding input::before {
+#cream-lab :is(.options,.earlier) input:checked { background: var(--blue); }
+#cream-lab :is(.options,.earlier) input::before {
   display: block;
   content: '';
   width: 18px;
@@ -77,7 +83,7 @@
   background: white;
   box-shadow: 0 1px 3px #0003;
 }
-#cream-lab .bonding input:checked::before { transform: translateX(14px); }
+#cream-lab :is(.options,.earlier) input:checked::before { transform: translateX(14px); }
 #cream-lab section { padding: 24px 6vw max(20px,env(safe-area-inset-bottom)); }
 #cream-lab .sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 7vw; }
 #cream-lab label { font-size: 14px; font-weight: 500; min-width: 0; }
@@ -114,4 +120,61 @@
   #cream-lab section { padding: 0 10%; align-self: center; }
   #cream-lab .sliders { grid-template-columns: 1fr; gap: clamp(8px,4vh,40px); }
   #cream-lab .buttons { margin-top: clamp(12px,6vh,70px); }
+}
+
+#cream-lab .buttons .compare { width: 31%; color: #06c; background: #eaf3ff; }
+#cream-lab .buttons .clear { width: 21%; }
+#cream-lab:not(.comparing) .comparison,
+#cream-lab.comparing :is(.live,.meter,.options) { display: none; }
+#cream-lab .samples {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  background: #e6e8edeb;
+  border-radius: 14px;
+  padding: 3px;
+  width: min(92%,340px);
+}
+#cream-lab .samples button, #cream-lab .modes button {
+  flex: 1;
+  border-radius: 11px;
+  background: transparent;
+  width: auto;
+  font: inherit;
+  font-weight: 500;
+  padding: 0;
+}
+#cream-lab .samples [aria-pressed=true] { background: white; box-shadow: 0 1px 4px #0002; }
+#cream-lab .modes { display: flex; background: #f3f4f7; border-radius: 14px; padding: 4px; }
+#cream-lab .modes button { flex-direction: column; gap: 4px; height: 56px; }
+#cream-lab .modes small { font: 600 11px system-ui; color: #646b75; }
+#cream-lab .modes [aria-pressed=true] { color: white; background: var(--blue); }
+#cream-lab .modes [aria-pressed=true] small { color: inherit; }
+#cream-lab .description { margin: 12px 0; min-height: 2.9em; color: #535963; line-height: 1.45; }
+#cream-lab .earlier { display: flex; align-items: center; justify-content: space-between; height: 38px; }
+#cream-lab .earlier:has(:disabled) { opacity: .45; }
+#cream-lab .comparison .buttons { margin-top: 14px; }
+#cream-lab .buttons .peek { flex: 1; touch-action: none; -webkit-touch-callout: none; color: #06c; background: #eaf3ff; }
+#cream-lab .buttons .resume { width: 41%; }
+#cream-lab.comparing .help {
+  pointer-events: none;
+  font-size: 12px;
+  width: max-content;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 10px;
+  padding: 5px 11px;
+  border-radius: 16px;
+  background: #ffffffdf;
+}
+@media (max-height: 700px) {
+  #cream-lab .description { margin: 7px 0; min-height: 2.9em; font-size: 12px; }
+  #cream-lab .comparison .buttons { margin-top: 6px; }
+}
+#cream-lab.comparing .description { text-wrap: pretty; }
+@media (max-width: 359px), (min-width: 570px) and (orientation: landscape) and (max-width: 1040px) {
+  #cream-lab .buttons { gap: 6px; }
+  #cream-lab .buttons button { font-size: 14px; padding: 0; }
 }

@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { breakRatio, plateRadius, plateThickness, radius } from './rod.js'
 
-const sides = 36
+export const sides = 36
 const profile = Array.from({length:sides}, (_,i) => {
   const a = 2*Math.PI*i/sides
   const r = 1 + .105*Math.cos(6*a) + .018*Math.cos(12*a)
@@ -12,6 +12,8 @@ const profile = Array.from({length:sides}, (_,i) => {
 // time so a bend near the nozzle can't rotate the flutes on the whole pile.
 export function creamSurface() {
   const geometry = new T.BufferGeometry()
+  geometry.userData.openRings = []
+  geometry.userData.sides = sides
   const mesh = new T.Mesh(geometry, new T.MeshStandardMaterial({
     color: 0xfff2d9, roughness:.4, side:T.DoubleSide
   }))
@@ -58,6 +60,7 @@ export function creamSurface() {
   }
   const flatUp = new T.Vector3()
   function ring(p,size,flatten=0,first=false,axis=tangent,radial=normal) {
+    if (first && size>0) geometry.userData.openRings.push(count)
     binormal.crossVectors(axis,radial)
     // Project gravity onto the cross section. Scale the two axes by
     // reciprocal factors to keep its area and the six ridges intact.
@@ -148,9 +151,37 @@ export function creamSurface() {
     else ring(center.copy(p).add(tip.offset),0)
   }
 
+  // A single control point has no tangent or neighboring cross sections.
+  // Give it a full fluted profile matching the collision ellipsoid. The
+  // ordinary tube smoothing would shrink both caps into a tiny pellet.
+  function drawDrop(strand,height) {
+    const {p,height:h} = strand.nodes[0]
+    const {finish,radius:r} = strand
+    const pinch = finish?.pinch ?? 0
+    const open = 1-T.MathUtils.smoothstep(pinch,0,1)
+    const width = r/Math.sqrt(h), depth = r*h
+    const pull = finish ? finish.offset.y : height-p.y
+    const top = T.MathUtils.lerp(pull+.08,1.45*depth,pinch)
+    const start = count
+    tangent.set(0,-1,0)
+    normal.set(1,0,0)
+    function slice(y,scale,first=false) {
+      ring(center.set(p.x,p.y+y,p.z),width*scale,0,first)
+    }
+    slice(top,open,true)
+    slice(top*.62,.93-.49*pinch)
+    slice(top*.29,.98-.18*pinch)
+    slice(0,1)
+    slice(-.41*depth,.96)
+    slice(-.8*depth,.68)
+    slice(-depth,0)
+    for (let i=start;i<count;i+=sides) fitPlate(i)
+  }
+
   function drawStrand(strand, pouring, height) {
     const nodes = strand.nodes
     if (!nodes.length) return
+    if (nodes.length===1) return drawDrop(strand,height)
     const tail = nodes.at(-1).p
     const {finish} = strand
     const size = strand.radius
@@ -239,18 +270,21 @@ export function creamSurface() {
 
   function update(model) {
     count = 0
+    geometry.userData.openRings.length = 0
     plate = model.plate
-    const rings = model.strands.reduce((sum,s)=>sum+2*s.nodes.length+3+
-      (s.neck!=null ? 2 : 0)+(s.nodes[0]?.tip ? 1 : 0)+(s.nodes.at(-1)?.tip || s.finish ? 1 : 0),0)
+    const rings = model.strands.reduce((sum,s)=>sum+(s.nodes.length===1 ? 7 : 2*s.nodes.length+3+
+      (s.neck!=null ? 2 : 0)+(s.nodes[0]?.tip ? 1 : 0)+(s.nodes.at(-1)?.tip || s.finish ? 1 : 0)),0)
     if (rings) {
       allocate(Math.ceil(rings/64)*64)
-      for (const strand of model.strands) drawStrand(strand,strand===model.active,model.nozzle)
+      const attached = model.active ?? model.pending
+      for (const strand of model.strands) drawStrand(strand,strand===attached,model.nozzle)
       for (let i=0;i<count;i+=sides) fitPlate(i)
       indices.array.fill(0,count*6)
       indices.needsUpdate = positions.needsUpdate = true
       geometry.computeVertexNormals()
       geometry.setDrawRange(0,count*6)
     }
+    if (!count) geometry.setDrawRange(0,0)
     mesh.visible = count>0
   }
   return {mesh,update}

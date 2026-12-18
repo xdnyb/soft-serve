@@ -1,6 +1,8 @@
 import * as T from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { plateRadius, plateThickness } from './rod.js'
 import { creamSurface } from './surface.js'
+import { liveShell } from './live-shell.js'
 
 function lathe(group,profile,material) {
   const shape = new T.LatheGeometry(profile.map(([x,y])=>new T.Vector2(x,y)),96)
@@ -92,7 +94,50 @@ export function createScene(canvas) {
   const rim = new T.DirectionalLight(0xffffff,1.5)
   rim.position.set(4,4,-6)
   const plate = makePlate(), nozzle = makeNozzle(), cream = creamSurface()
+  const shell = liveShell()
+  const fused = new T.Mesh(shell.geometry,cream.mesh.material)
+  fused.visible = fused.frustumCulled = false
+  fused.castShadow = fused.receiveShadow = true
+  scene.add(fused)
   scene.add(plate,nozzle,cream.mesh,light,rim,new T.HemisphereLight(0xfffcfa,0xffeadc,1.55))
+  const view = camera.clone()
+  let controls, sampleMesh
+  function renderSample() {
+    renderer.render(scene,view)
+  }
+  function resetView(target) {
+    if (target) controls.target.copy(target)
+    view.position.set(4,9,30).add(controls.target)
+    view.zoom = 1
+    view.updateProjectionMatrix()
+    controls.update()
+    renderSample()
+  }
+  function preview(sample,geometry) {
+    if (!sampleMesh) {
+      sampleMesh = new T.Mesh(geometry,cream.mesh.material)
+      sampleMesh.receiveShadow = sampleMesh.castShadow = true
+      scene.add(sampleMesh)
+      nozzle.visible = cream.mesh.visible = fused.visible = false
+      controls = new OrbitControls(view,canvas)
+      controls.enablePan = false
+      controls.minZoom = .75
+      controls.maxZoom = 3.5
+      controls.maxPolarAngle = Math.PI*.52
+      controls.addEventListener('change',renderSample)
+    }
+    sampleMesh.geometry = geometry
+    plate.position.copy(sample.plate)
+    if (!controls.target.equals(sample.target)) resetView(sample.target)
+    else renderSample()
+  }
+  function stopPreview() {
+    if (!sampleMesh) return
+    scene.remove(sampleMesh)
+    controls.dispose()
+    controls = sampleMesh = null
+    nozzle.visible = true
+  }
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight
     if (!w || !h) return
@@ -101,12 +146,21 @@ export function createScene(canvas) {
     camera.right = -(camera.left = -w/scale/2)
     camera.top = -(camera.bottom = -h/scale/2)
     camera.updateProjectionMatrix()
+    const scaleView = Math.min(w/6.9,Math.max(h-100,h*.67)/6.2)
+    view.right = -(view.left = -w/scaleView/2)
+    view.top = -(view.bottom = -h/scaleView/2)
+    view.updateProjectionMatrix()
+    if (sampleMesh) renderSample()
   }
-  function draw(model) {
+  function draw(model,fuse) {
     plate.position.copy(model.plate)
     nozzle.position.y = model.nozzle
     cream.update(model)
+    // Keep the original surface ready as a fallback on very large spills.
+    fused.visible = fuse && cream.mesh.visible && shell.update(cream.mesh.geometry,model.plate)
+    if (fused.visible) cream.mesh.visible = false
     renderer.render(scene,camera)
+    return fuse && cream.mesh.visible
   }
-  return {draw,resize,get scale() {return canvas.clientWidth/(2*camera.right)}}
+  return {draw,resize,preview,stopPreview,resetView,get scale() {return canvas.clientWidth/(2*camera.right)}}
 }

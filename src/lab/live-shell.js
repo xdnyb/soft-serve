@@ -1,0 +1,124 @@
+import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Vector3 } from 'three'
+import { triTable } from 'three/addons/objects/MarchingCubes.js'
+import { volumeSampler } from './volume.js'
+
+// The grid follows the plate in whole cells. Its spacing stays fixed when
+// the nozzle moves, a new strand enters, or a detached tail falls away.
+const cell = .115
+const level = .48
+const margin = 4
+const maxCells = 1400000
+const maxVertices = 64000
+const maxIndices = maxVertices*6
+const floor = -10
+
+function smooth(src,dst,count,stride) {
+  // One short binomial pass per axis. Padding leaves empty border cells.
+  for (let i=stride;i<count-stride;i++) dst[i] = .25*(src[i-stride]+2*src[i]+src[i+stride])
+}
+
+// Indexed Marching Cubes on a rectangular grid. The 12 cube edges are
+// identified by their lower endpoint (corner bits xyz) and their axis.
+const corner = [0,1,2,0,4,5,6,4,0,1,3,2]
+const axis = [0,1,0,1,0,1,0,1,2,2,2,2]
+export function liveShell() {
+  const geometry = new BufferGeometry()
+  const position = new BufferAttribute(new Float32Array(maxVertices*3),3)
+  const normal = new BufferAttribute(new Float32Array(maxVertices*3),3)
+  const index = new BufferAttribute(new Uint16Array(maxIndices),1)
+  geometry.setAttribute('position',position).setAttribute('normal',normal).setIndex(index)
+  geometry.setDrawRange(0,0)
+  for (const attr of [position,normal,index]) attr.setUsage(DynamicDrawUsage)
+  const fill = volumeSampler()
+  const origin = new Vector3()
+  let volume = new Float32Array(0), field = new Float32Array(0)
+  let edges = new Uint16Array(0)
+
+  function extract(nx,ny,nz) {
+    const layer = nx*ny
+    const strides = [1,nx,layer]
+    const offsets = corner.map(c=>(c&1)+((c>>1)&1)*nx+(c>>2)*layer)
+    let vertices = 0, count = 0
+    // Cache only the two slices that share vertices with the next cube.
+    edges.fill(0,0,layer*3)
+    for (let z=1;z<nz-2;z++) {
+      const front = (z-1)%2*layer, back = layer-front
+      edges.fill(0,back*3,(back+layer)*3)
+      for (let y=1;y<ny-2;y++) for (let x=1;x<nx-2;x++) {
+        const xy = y*nx+x, q = z*layer+xy
+        const r = q+layer
+        const mask = (field[q]<level) | (field[q+1]<level)<<1 |
+          (field[q+nx+1]<level)<<2 | (field[q+nx]<level)<<3 |
+          (field[r]<level)<<4 | (field[r+1]<level)<<5 |
+          (field[r+nx+1]<level)<<6 | (field[r+nx]<level)<<7
+        if (!mask || mask===255) continue
+        for (let i=mask*16;triTable[i]!==-1;i++) {
+          const edge = triTable[i], dir = axis[edge], c = corner[edge]
+          const start = offsets[edge]
+          const key = (xy+start+(c&4 ? back-layer : front))*3+dir
+          if (!edges[key]) {
+            if (vertices===maxVertices) return false
+            const a = q+start, b = a+strides[dir]
+            const t = (level-field[a])/(field[b]-field[a])
+            const u = 1-t
+            position.setXYZ(vertices,
+              origin.x+cell*(x+(c&1)+(dir===0 ? t : 0)),
+              origin.y+cell*(y+((c>>1)&1)+(dir===1 ? t : 0)),
+              origin.z+cell*(z+(c>>2)+(dir===2 ? t : 0)))
+            normal.setXYZ(vertices,
+              u*(field[a-1]-field[a+1])+t*(field[b-1]-field[b+1]),
+              u*(field[a-nx]-field[a+nx])+t*(field[b-nx]-field[b+nx]),
+              u*(field[a-layer]-field[a+layer])+t*(field[b-layer]-field[b+layer]))
+            edges[key] = ++vertices
+          }
+          if (count===maxIndices) return false
+          index.array[count++] = edges[key]-1
+        }
+      }
+    }
+    for (const attr of [position,normal,index]) {
+      attr.clearUpdateRanges()
+      attr.addUpdateRange(0,attr===index ? count : vertices*3)
+      attr.needsUpdate = true
+    }
+    geometry.setDrawRange(0,count)
+    return count>0
+  }
+
+  function update(base,plate) {
+    geometry.setDrawRange(0,0)
+    const vertices = base.drawRange.count/6
+    if (!vertices) return false
+    const points = base.attributes.position.array
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity
+    let x1 = -Infinity, y1 = -Infinity, z1 = -Infinity
+    for (let i=0;i<vertices*3;i+=3) {
+      const x = points[i], y = Math.max(floor,points[i+1]), z = points[i+2]
+      x0 = Math.min(x,x0); x1 = Math.max(x,x1)
+      y0 = Math.min(y,y0); y1 = Math.max(y,y1)
+      z0 = Math.min(z,z0); z1 = Math.max(z,z1)
+    }
+    if (y1<=floor) return true
+    origin.set(plate.x+cell*(Math.floor((x0-plate.x)/cell)-margin+.0123),
+      cell*(Math.floor(y0/cell)-margin+.0231),
+      plate.z+cell*(Math.floor((z0-plate.z)/cell)-margin))
+    const nx = Math.ceil((x1-origin.x)/cell)+margin+1
+    const ny = Math.ceil((y1-origin.y)/cell)+margin+1
+    const nz = Math.ceil((z1-origin.z)/cell)+margin+1
+    const count = nx*ny*nz
+    if (count>maxCells) return false
+    if (count>field.length) {
+      const size = Math.min(maxCells,Math.ceil(count*1.5))
+      volume = new Float32Array(size)
+      field = new Float32Array(size)
+    }
+    if (edges.length<6*nx*ny) edges = new Uint16Array(9*nx*ny)
+    fill(base,volume,nx,ny,nz,origin,cell,vertices,floor)
+    field.fill(0,0,count)
+    smooth(volume,field,count,1)
+    smooth(field,volume,count,nx)
+    smooth(volume,field,count,nx*ny)
+    return extract(nx,ny,nz)
+  }
+  return {geometry,update}
+}
