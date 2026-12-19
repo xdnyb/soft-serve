@@ -266,9 +266,13 @@ test('lab moving plate carries deposited cream and can miss new material', () =>
   assert.ok(n.p.x-x>5)
   lab.press()
   lab.advance(.15)
+  const miss = lab.active
   lab.release()
   lab.advance(1)
-  assert.ok(lab.strands[1].nodes.every(n=>n.p.y<0))
+  assert.ok(miss.nodes.every(n=>n.p.y<0))
+  assert.ok(!lab.strands.includes(miss))
+  close(lab.discardedVolume,.15*defaults.flow)
+  assert.ok(lab.strands[0].nodes.includes(n))
 })
 
 test('lab short gap keeps older nodes outside the nozzle even as more material arrives', () => {
@@ -421,10 +425,10 @@ test('lab sustained pull over the edge tears the spill without towing away the b
   }
   assert.ok(tore)
   assert.ok(base.every(n=>n.contact))
-  assert.ok(lab.strands.some(s=>s.nodes.every(n=>n.p.y<0)))
+  assert.ok(lab.discardedVolume>0)
   assert.equal(lab.active,lab.strands.at(-1))
   close(lab.volume,7.5*defaults.flow)
-  close(lab.strands.reduce((sum,s)=>sum+s.length,0)*Math.PI*radius**2,lab.volume)
+  close(lab.strands.reduce((sum,s)=>sum+s.length,0)*Math.PI*radius**2+lab.discardedVolume,lab.volume)
   for (const s of lab.strands) {
     close(s.length,s.headLength+s.feed+s.nodes.reduce((sum,n)=>sum+n.length,0))
   }
@@ -448,17 +452,64 @@ test('lab ordinary circles and a brief excursion keep a continuous strand', () =
   assert.equal(lab.strands.length,1)
 })
 
-test('lab uninterrupted misses keep the visible stream intact', () => {
-  const lab = new CreamLab()
-  lab.target.x = 6
+for (const container of ['plate','cone']) test(`continuous misses recycle spills while preserving the active stream (${container})`, () => {
+  const lab = new CreamLab(container)
+  lab.target.x = container==='plate' ? 6 : 4.3
   lab.advance(1)
   lab.press()
-  for (let i=0; i<5/step; i++) {
+  const stream = lab.active
+  for (let i=0; i<20/step; i++) {
     lab.tick()
+    assert.equal(lab.active,stream)
+    assert.equal(lab.full,false)
     for (const strand of lab.strands) {
       if (strand!==lab.active) assert.ok(strand.nodes.every(n=>n.p.y<0))
     }
   }
+  close(lab.volume,20*defaults.flow)
+  assert.ok(lab.discardedVolume>0)
+  lab.release()
+  for (let i=0;i<2/step && lab.moving;i++) lab.tick()
+  assert.equal(lab.strands.length,0)
+  close(lab.discardedVolume,lab.volume)
+  lab.target.x = 0
+  lab.advance(.5)
+  lab.press()
+  lab.advance(.2)
+  lab.release()
+  lab.advance(1)
+  assert.ok(lab.strands.some(s=>s.nodes.some(n=>n.contact)))
+  close(lab.volume,20.2*defaults.flow)
+  lab.clear()
+  assert.equal(lab.discardedVolume,0)
+})
+
+test('reclaiming a spill after reaching capacity unlocks a fresh press without clearing the deposit',()=>{
+  const lab = new CreamLab()
+  lab.settings.flow = 26
+  lab.press()
+  lab.advance(6.5)
+  const deposit = lab.active
+  lab.release()
+  lab.advance(1)
+  lab.target.x = 6.4
+  lab.advance(.5)
+  lab.press()
+  for (let i=0;i<2/step && !lab.full;i++) lab.tick()
+  assert.ok(lab.full)
+  assert.equal(lab.strands.reduce((sum,s)=>sum+s.nodes.length,0),limit)
+  assert.equal(lab.active,null)
+  const total = lab.volume
+  for (let i=0;i<2/step && lab.moving;i++) lab.tick()
+  assert.equal(lab.full,false)
+  assert.equal(lab.active,null)
+  assert.equal(lab.volume,total)
+  assert.equal(lab.strands.length,1)
+  assert.equal(lab.strands[0],deposit)
+  close(lab.discardedVolume+deposit.length*Math.PI*radius**2,total)
+  lab.press()
+  lab.advance(.05)
+  assert.ok(lab.volume>total)
 })
 
 test('lab an overhanging tail breaks under its own weight without pulling off the deposit', () => {
@@ -477,7 +528,8 @@ test('lab an overhanging tail breaks under its own weight without pulling off th
   const supported = lab.strands.filter(s=>s.nodes.some(n=>n.contact))
   assert.ok(base.length && base.every(n=>n.p.y>0))
   assert.ok(supported.every(s=>s.nodes.every(n=>n.p.y>-3)))
-  assert.ok(lab.strands.some(s=>s.nodes.every(n=>n.p.y<0)))
+  assert.ok(lab.discardedVolume>0)
+  assert.ok(supported.length>0)
 })
 
 test('lab released overhang draws out, narrows, then pulls back from a shared tear point', () => {
@@ -577,7 +629,8 @@ test('lab a stretched link cannot thread the plate between two contact nodes', (
     }
   }
   assert.ok(crossings>0)
-  assert.equal(lab.strands.length,2)
+  assert.equal(lab.strands.length,1)
+  assert.ok(lab.discardedVolume>0)
   assert.ok(lab.strands[0].nodes.some(n=>n.contact))
 })
 

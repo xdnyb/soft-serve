@@ -1,6 +1,8 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Vector3 } from 'three'
 import { triTable } from 'three/addons/objects/MarchingCubes.js'
 import { volumeSampler } from './volume.js'
+import { coneBottom, coneDistance, coneRadius } from './cone-contact.js'
+import { shellFloor as floor } from './rod.js'
 
 // The grid follows the plate in whole cells. Its spacing stays fixed when
 // the nozzle moves, a new strand enters, or a detached tail falls away.
@@ -10,7 +12,38 @@ const margin = 4
 const maxCells = 1400000
 const maxVertices = 64000
 const maxIndices = maxVertices*6
-const floor = -10
+const offsetX = .0123, offsetY = .0231
+
+// Smoothing can grow the shell through a thin wafer. Intersect the
+// smoothed field with the free space around the cone. The grid moves
+// with the container, so its mask can be sampled once and reused.
+function coneMask() {
+  const radius = Math.ceil(coneRadius/cell)+1, bottom = Math.floor(coneBottom/cell)-1
+  const size = 2*radius+1, height = 2-bottom
+  const mask = new Float32Array(size*size*height)
+  const normal = {}
+  let i = 0
+  for (let z=-radius;z<=radius;z++) for (let y=bottom;y<=1;y++) {
+    for (let x=-radius;x<=radius;x++) {
+      const r = Math.hypot(x+offsetX,z)*cell
+      // Reserve a small fraction of a cell for interpolation at the lip.
+      mask[i++] = Math.max(0,level+coneDistance(r,(y+offsetY)*cell,normal)/cell-.12)
+    }
+  }
+  return (field,nx,ny,nz,origin,center)=>{
+    const dx = Math.round((origin.x-center.x)/cell)+radius
+    const dy = Math.round(origin.y/cell)-bottom
+    const dz = Math.round((origin.z-center.z)/cell)+radius
+    const start = Math.max(0,-dx), end = Math.min(nx,size-dx)
+    for (let z=Math.max(0,-dz);z<Math.min(nz,size-dz);z++) {
+      for (let y=Math.max(0,-dy);y<Math.min(ny,height-dy);y++) {
+        const row = (z*ny+y)*nx
+        const src = ((z+dz)*height+y+dy)*size+dx
+        for (let x=start;x<end;x++) field[row+x] = Math.min(field[row+x],mask[src+x])
+      }
+    }
+  }
+}
 
 function smooth(src,dst,count,stride) {
   // One short binomial pass per axis. Padding leaves empty border cells.
@@ -85,7 +118,8 @@ export function liveShell() {
     return count>0
   }
 
-  function update(base,plate) {
+  let excludeWafer
+  function update(base,plate,cone=false) {
     geometry.setDrawRange(0,0)
     const vertices = base.drawRange.count/6
     if (!vertices) return false
@@ -99,8 +133,8 @@ export function liveShell() {
       z0 = Math.min(z,z0); z1 = Math.max(z,z1)
     }
     if (y1<=floor) return true
-    origin.set(plate.x+cell*(Math.floor((x0-plate.x)/cell)-margin+.0123),
-      cell*(Math.floor(y0/cell)-margin+.0231),
+    origin.set(plate.x+cell*(Math.floor((x0-plate.x)/cell)-margin+offsetX),
+      cell*(Math.floor(y0/cell)-margin+offsetY),
       plate.z+cell*(Math.floor((z0-plate.z)/cell)-margin))
     const nx = Math.ceil((x1-origin.x)/cell)+margin+1
     const ny = Math.ceil((y1-origin.y)/cell)+margin+1
@@ -118,6 +152,10 @@ export function liveShell() {
     smooth(volume,field,count,1)
     smooth(field,volume,count,nx)
     smooth(volume,field,count,nx*ny)
+    if (cone && origin.y<cell) {
+      excludeWafer ??= coneMask()
+      excludeWafer(field,nx,ny,nz,origin,plate)
+    }
     return extract(nx,ny,nz)
   }
   return {geometry,update}

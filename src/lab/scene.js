@@ -3,6 +3,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { plateRadius, plateThickness } from './rod.js'
 import { creamSurface } from './surface.js'
 import { liveShell } from './live-shell.js'
+import { createCone, innerProfile, outerProfile } from '../cone.js'
+import { coneScale, lipY } from './cone-contact.js'
 
 function lathe(group,profile,material) {
   const shape = new T.LatheGeometry(profile.map(([x,y])=>new T.Vector2(x,y)),96)
@@ -75,8 +77,19 @@ function makePlate() {
   return group
 }
 
+// Close the exposed wafer walls at the cut plane, including the base.
+function waferSection() {
+  const side = [...outerProfile,...innerProfile.slice(0,-1)]
+  const outline = new T.Shape(side.map(([x,y])=>new T.Vector2(x,y)))
+  for (const [x,y] of side.reverse()) outline.lineTo(-x,y)
+  const face = new T.Mesh(new T.ShapeGeometry(outline),new T.MeshStandardMaterial({color:0xffd590}))
+  face.visible = false
+  return face
+}
+
 export function createScene(canvas) {
   const renderer = new T.WebGLRenderer({canvas,alpha:true,antialias:true})
+  renderer.localClippingEnabled = true
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   const scene = new T.Scene()
@@ -94,6 +107,22 @@ export function createScene(canvas) {
   const rim = new T.DirectionalLight(0xffffff,1.5)
   rim.position.set(4,4,-6)
   const plate = makePlate(), nozzle = makeNozzle(), cream = creamSurface()
+  const cone = createCone()
+  cone.scale.setScalar(coneScale)
+  const cut = new T.Plane(new T.Vector3(0,0,-1),0)
+  const section = [cut]
+  const wafer = [...cone.children]
+  const face = waferSection()
+  cone.add(face)
+  for (const part of wafer) {
+    part.castShadow = part.receiveShadow = true
+    part.material.clipShadows = true
+  }
+  cone.visible = false
+  scene.add(cone)
+  const coneCamera = camera.clone()
+  coneCamera.position.set(0,13,26)
+  coneCamera.lookAt(0,0,0)
   const shell = liveShell()
   const fused = new T.Mesh(shell.geometry,cream.mesh.material)
   fused.visible = fused.frustumCulled = false
@@ -118,6 +147,8 @@ export function createScene(canvas) {
       sampleMesh = new T.Mesh(geometry,cream.mesh.material)
       sampleMesh.receiveShadow = sampleMesh.castShadow = true
       scene.add(sampleMesh)
+      cone.visible = false
+      plate.visible = true
       nozzle.visible = cream.mesh.visible = fused.visible = false
       controls = new OrbitControls(view,canvas)
       controls.enablePan = false
@@ -146,21 +177,37 @@ export function createScene(canvas) {
     camera.right = -(camera.left = -w/scale/2)
     camera.top = -(camera.bottom = -h/scale/2)
     camera.updateProjectionMatrix()
+    const coneZoom = Math.min(w/11.5,h/15.2)
+    coneCamera.right = -(coneCamera.left = -w/coneZoom/2)
+    coneCamera.top = -(coneCamera.bottom = -h/coneZoom/2)
+    coneCamera.updateProjectionMatrix()
     const scaleView = Math.min(w/6.9,Math.max(h-100,h*.67)/6.2)
     view.right = -(view.left = -w/scaleView/2)
     view.top = -(view.bottom = -h/scaleView/2)
     view.updateProjectionMatrix()
     if (sampleMesh) renderSample()
   }
-  function draw(model,fuse) {
-    plate.position.copy(model.plate)
+  function draw(model,fuse,cutaway) {
+    const useCone = model.container==='cone'
+    cone.visible = useCone
+    plate.visible = !useCone
+    if (useCone) {
+      cone.position.copy(model.plate)
+      cone.position.y -= lipY*coneScale
+      cut.constant = model.plate.z
+      face.visible = cutaway
+      for (const part of wafer) part.material.clippingPlanes = cutaway ? section : null
+      // Keep a fixed magnification and leave room for the raised nozzle.
+      coneCamera.position.y = 13.25+Math.max(0,model.nozzle-6)*.88
+    } else plate.position.copy(model.plate)
     nozzle.position.y = model.nozzle
     cream.update(model)
     // Keep the original surface ready as a fallback on very large spills.
-    fused.visible = fuse && cream.mesh.visible && shell.update(cream.mesh.geometry,model.plate)
+    fused.visible = fuse && cream.mesh.visible && shell.update(cream.mesh.geometry,model.plate,useCone)
     if (fused.visible) cream.mesh.visible = false
-    renderer.render(scene,camera)
+    renderer.render(scene,useCone ? coneCamera : camera)
     return fuse && cream.mesh.visible
   }
-  return {draw,resize,preview,stopPreview,resetView,get scale() {return canvas.clientWidth/(2*camera.right)}}
+  return {draw,resize,preview,stopPreview,resetView,
+    get scale() {return canvas.clientWidth/(2*(cone.visible ? coneCamera : camera).right)}}
 }

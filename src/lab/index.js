@@ -43,6 +43,16 @@ dialog.innerHTML = `
     </div>
   </div>
   <section class="live">
+    <div class="vessels">
+      <div role="group" aria-label="接料容器">
+        <button data-container="cone" aria-pressed="true">甜筒</button>
+        <button data-container="plate" aria-pressed="false">托盘</button>
+      </div>
+      <button class="cutaway" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-3 15H7L4 5Zm8-3v20M5 10h7"/></svg>
+        剖视
+      </button>
+    </div>
     <div class="sliders">${settings.map(([key,label,min,max,step])=>`
       <label>${label}<output></output>
         <input aria-label="${label}" type="range" name="${key}" min="${min}" max="${max}" step="${step}">
@@ -68,9 +78,12 @@ dialog.innerHTML = `
 document.body.append(dialog)
 const get = selector => dialog.querySelector(selector)
 const canvas = get('canvas'), feed = get('.feed')
-const model = new CreamLab()
+const containers = {cone:new CreamLab('cone'),plate:new CreamLab()}
+let model = containers.cone
 const scene = createScene(canvas)
-const hint = matchMedia('(pointer: fine)').matches ? '按住空格出料，拖动画面移动平台' : '按住出料键并拖动，或用另一指移动平台'
+const pointer = matchMedia('(pointer: fine)')
+const cutaway = get('.cutaway')
+const containerButtons = dialog.querySelectorAll('[data-container]')
 let frame, last, owner, drag
 let sample, sampleName, mode, peeking
 const earlier = get('.earlier input')
@@ -78,7 +91,6 @@ const fusion = get('input[name=fusion]')
 const fps = get('.fps')
 let started, frames
 const peek = get('.peek')
-const canvasLabel = canvas.getAttribute('aria-label')
 
 function showComparison() {
   for (const button of dialog.querySelectorAll('[data-sample]')) {
@@ -122,7 +134,6 @@ function resume() {
   get('#lab-title').textContent = '奶油实验室'
   get('.back').setAttribute('aria-label','返回首页')
   get('.defaults').textContent = '恢复默认'
-  canvas.setAttribute('aria-label',canvasLabel)
   refresh()
   resize()
   if (dialog.open) get('.compare').focus()
@@ -154,18 +165,23 @@ peek.onkeydown = peek.onkeyup = event => {
 }
 
 function refresh() {
+  const vessel = model.container==='cone' ? '甜筒' : '托盘'
+  canvas.setAttribute('aria-label','拖动'+vessel+'，观察奶油下落和折叠')
+  const hint = pointer.matches ? '按住空格出料，拖动画面移动'+vessel : '按住出料键并拖动，或用另一指移动'+vessel
   feed.disabled = model.full
   feed.toggleAttribute('data-held',!!model.active)
   feed.textContent = model.full ? '已达上限' : model.active ? '松开停止' : '按住出料'
   const showHint = !model.active && model.volume === 0
-  get('.help').textContent = model.full ? '本轮实验已满，清空后可以继续' : showHint ? hint : ''
+  get('.help').textContent = model.full ? '奶油已达上限，等多余的掉落或清空' : showHint ? hint : ''
 }
 
 function advance() {
   const now = performance.now()
   if (last !== undefined) model.advance(Math.min((now-last)/1000,.1))
   last = now
-  if (model.full && owner !== undefined) {
+  // One frame can both reach the cap and recycle a spill. A stopped
+  // pour needs a fresh press even if capacity is already available.
+  if (feed.disabled !== model.full || (owner !== undefined && !model.active)) {
     owner = undefined
     refresh()
   }
@@ -177,7 +193,7 @@ function resetRate() {
 }
 function draw(now) {
   advance()
-  get('.fallback').hidden = !scene.draw(model,fusion.checked)
+  get('.fallback').hidden = !scene.draw(model,fusion.checked,cutaway.getAttribute('aria-pressed')==='true')
   if (started===undefined) started = now
   else frames++
   if (now-started>=500) {
@@ -236,7 +252,7 @@ for (const element of [feed,canvas]) {
     if (drag?.id !== event.pointerId) return
     const {x,y,start} = drag
     model.target.set(start.x+(event.clientX-x)/scene.scale,0,start.z+(event.clientY-y)/scene.scale)
-      .clampLength(0,6.4)
+      .clampLength(0,model.container==='cone' ? 4.8 : 6.4)
     wake()
   }
   for (const type of ['pointerup','pointercancel','lostpointercapture']) {
@@ -258,6 +274,32 @@ function cancel() {
   setPeek(false)
   drag = undefined
   stop()
+}
+// Each container keeps its own pour while inactive. Share the controls
+// so the two experiments can be compared with identical settings.
+function selectContainer(name) {
+  cancel()
+  cancelAnimationFrame(frame)
+  frame = last = undefined
+  const settings = model.settings
+  model = containers[name]
+  Object.assign(model.settings,settings)
+  if (!model.volume) model.nozzle = settings.gap
+  for (const button of containerButtons) button.setAttribute('aria-pressed',button.dataset.container===name)
+  cutaway.hidden = name!=='cone'
+  refresh()
+  wake()
+}
+for (const button of containerButtons) {
+  button.onclick = () => {
+    if (model.container!==button.dataset.container) selectContainer(button.dataset.container)
+    feed.focus({preventScroll:true})
+  }
+}
+cutaway.onclick = () => {
+  cutaway.setAttribute('aria-pressed',cutaway.getAttribute('aria-pressed')!=='true')
+  feed.focus({preventScroll:true})
+  wake()
 }
 window.addEventListener('blur',cancel)
 document.addEventListener('visibilitychange',()=> {
@@ -296,6 +338,7 @@ bonding.onchange = () => {
   wake()
 }
 function resetSettings() {
+  cutaway.setAttribute('aria-pressed','false')
   fusion.checked = true
   resetRate()
   bonding.checked = defaults.bonding
@@ -318,6 +361,8 @@ get('.defaults').onclick = () => sample ? scene.resetView() : resetSettings()
 resetSettings()
 export function openLab() {
   dialog.showModal()
-  clear()
+  for (const container of Object.values(containers)) container.clear()
+  cutaway.setAttribute('aria-pressed','false')
+  selectContainer('cone')
   resize()
 }

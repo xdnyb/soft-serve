@@ -175,9 +175,12 @@ test('clear removes pending cream and a tap missing the plate continues falling'
   lab.press()
   lab.advance(.025)
   lab.release()
+  const drop = lab.pending.nodes[0]
   lab.advance(.38)
   render()
   lab.advance(.8)
-  assert.ok(lab.strands[0].nodes[0].p.y< -6)
+  assert.ok(drop.p.y< -6)
+  assert.equal(lab.strands.length,0)
+  assert.ok(Math.abs(lab.discardedVolume-lab.volume)<1e-8)
   assert.ok(Math.abs(lab.volume-.025*lab.settings.flow)<1e-8)
 })

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { breakRatio, plateRadius, plateThickness, radius } from './rod.js'
+import { fitCone } from './cone-contact.js'
 
 export const sides = 36
 const profile = Array.from({length:sides}, (_,i) => {
@@ -162,7 +163,6 @@ export function creamSurface() {
     const width = r/Math.sqrt(h), depth = r*h
     const pull = finish ? finish.offset.y : height-p.y
     const top = T.MathUtils.lerp(pull+.08,1.45*depth,pinch)
-    const start = count
     tangent.set(0,-1,0)
     normal.set(1,0,0)
     function slice(y,scale,first=false) {
@@ -175,7 +175,6 @@ export function creamSurface() {
     slice(-.41*depth,.96)
     slice(-.8*depth,.68)
     slice(-depth,0)
-    for (let i=start;i<count;i+=sides) fitPlate(i)
   }
 
   function drawStrand(strand, pouring, height) {
@@ -278,7 +277,10 @@ export function creamSurface() {
       allocate(Math.ceil(rings/64)*64)
       const attached = model.active ?? model.pending
       for (const strand of model.strands) drawStrand(strand,strand===attached,model.nozzle)
-      for (let i=0;i<count;i+=sides) fitPlate(i)
+      for (let i=0;i<count;i+=sides) {
+        if (model.container==='cone') fitCone(positions,i,sides,plate)
+        else fitPlate(i)
+      }
       indices.array.fill(0,count*6)
       indices.needsUpdate = positions.needsUpdate = true
       geometry.computeVertexNormals()

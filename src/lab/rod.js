@@ -1,4 +1,5 @@
 import { Vector3 } from 'three'
+import { coneRadius, insideBowl, projectCone } from './cone-contact.js'
 
 // cm, seconds, cm³ (= mL). Each node owns the link to its predecessor.
 // Material is added at the nozzle, never by resampling a hand trajectory.
@@ -11,6 +12,9 @@ const spacing = .44
 const area = Math.PI * radius ** 2
 const gravity = 220
 const spillDepth = -6
+// Allow room for flutes and torn tips below the live shell's sampling floor.
+export const shellFloor = -10
+const recycleBelow = shellFloor-2*radius
 const tipRecovery = .22
 // A small amount can cling to the lip between taps. No flow while held
 // there. Once it starts to pinch off it cannot be reclaimed by a new pour.
@@ -25,7 +29,7 @@ function node(position, length, speed) {
     p: position, old: position.clone(), v: new Vector3(0,-speed,0),
     length, lambda: 0, bend: new Vector3(), rest: new Vector3(),
     strainTime: 0, draw: 1, width: 1, tip: null,
-    neighbors: new Set(),
+    neighbors: new Set(), gripScale: 1, overhang: 0,
     load: 0, flatten: 0, imprint: 0, lateral: new Vector3(), height: 1,
     contact: false, inBore: true, index: 0, quiet: 0, sleeping: false
   }
@@ -51,7 +55,7 @@ function solveLinks(nodes, bendAlpha) {
     // A thinning neck bends freely. Don't fight its extra length by
     // forcing the node to stay halfway between its neighbors.
     const draw = Math.max(b.draw,c.draw)
-    const alpha = draw===1 ? bendAlpha : bendAlpha*draw**4
+    const alpha = draw===1 ? bendAlpha*(1+4*b.overhang) : bendAlpha*draw**4
     curvature.copy(a.p).add(c.p).addScaledVector(b.p,-2).sub(b.rest)
       .addScaledVector(b.bend,alpha).multiplyScalar(-1/(6+alpha))
     b.bend.add(curvature)
@@ -158,7 +162,7 @@ function projectContact(a,b,compression,stick) {
   // Resist tangential slip between touching strands.
   curvature.subVectors(a.p,a.old).sub(b.p).add(b.old)
   curvature.addScaledVector(delta,-curvature.dot(delta))
-  const grip = .025+stick*.19
+  const grip = (.025+stick*.19)*Math.min(a.gripScale,b.gripScale)
   a.p.addScaledVector(curvature,-grip)
   b.p.addScaledVector(curvature,grip)
 }
@@ -173,7 +177,8 @@ function unbond(bonds,i) {
   bonds.splice(i,1)
 }
 
-function updateBonds(bonds,pairs,compression,stick) {
+function updateBonds(bonds,pairs,compression,stick,coneCenter) {
+  const falling = p=>p.y<0 && !(coneCenter && insideBowl(p,coneCenter))
   for (let i=bonds.length-1; i>=0; i--) {
     const bond = bonds[i], {a,b,axis} = bond
     delta.subVectors(a.p,b.p)
@@ -183,7 +188,7 @@ function updateBonds(bonds,pairs,compression,stick) {
     // Release when pulled apart or sheared more than about 45 degrees.
     const maxOpening = reach*(.08+.18*stick)
     if (opening>maxOpening || (opening>.025 && !bond.strength) || delta.dot(axis)<distance*.7 ||
-        a.width<.95 || b.width<.95 || a.p.y<0 || b.p.y<0) {
+        a.width<.95 || b.width<.95 || falling(a.p) || falling(b.p)) {
       unbond(bonds,i)
       continue
     }
@@ -196,13 +201,13 @@ function updateBonds(bonds,pairs,compression,stick) {
       axis.lerp(delta.divideScalar(distance),step*2*(1-bond.strength)).normalize()
     }
     bond.reach = reach
-    bond.grip = stick*bond.strength**2*(1-Math.max(0,opening)/maxOpening)
+    bond.grip = Math.min(a.gripScale,b.gripScale)*stick*bond.strength**2*(1-Math.max(0,opening)/maxOpening)
   }
   for (let i=0; i<pairs.length; i+=2) {
     const a = pairs[i], b = pairs[i+1]
     if (a.neighbors.size>=maxNeighbors || b.neighbors.size>=maxNeighbors ||
         a.neighbors.has(b) || a.inBore || b.inBore || a.width<1 || b.width<1 ||
-        a.p.y<0 || b.p.y<0 || (a.strand===b.strand && a.index-b.index<6)) continue
+        falling(a.p) || falling(b.p) || (a.strand===b.strand && a.index-b.index<6)) continue
     // Passing strands have too little time to stick. Compare their motion
     // relative to one another, independent of how fast the plate moves.
     if (a.v.distanceToSquared(b.v)>4) continue
@@ -291,12 +296,14 @@ function projectPlate(n,plate,shift,hard,stick) {
 
 // Once a link stretches, its ends can straddle the entire plate. Keep
 // the part crossing the slab outside the rim, even after a sideways drag.
-function projectNeck(strand,plate) {
+function projectNeck(strand,plate,cone) {
   if (strand.neck == null) return
   const b = strand.nodes[strand.neck], a = strand.nodes[strand.neck-1]
   const low = a.p.y < b.p.y ? a.p : b.p
   const high = low === a.p ? b.p : a.p
   if (low.y>=0 || high.y<=-plateThickness || high.y===low.y) return
+  if (cone && insideBowl(low,plate)) return
+  const rim = cone ? coneRadius : plateRadius
   const dy = high.y-low.y
   const start = Math.max(0,(-plateThickness-low.y)/dy)
   const end = Math.min(1,-low.y/dy)
@@ -308,18 +315,18 @@ function projectNeck(strand,plate) {
   delta.set(x+t*dx,0,z+t*dz)
   const r = delta.length()
   const clearance = strand.radius*.82/Math.sqrt(b.draw)
-  if (r>=plateRadius+clearance || !r) return
-  const push = (plateRadius+clearance-r)/(r*((1-t)**2+t*t))
+  if (r>=rim+clearance || !r) return
+  const push = (rim+clearance-r)/(r*((1-t)**2+t*t))
   low.addScaledVector(delta,(1-t)*push)
   high.addScaledVector(delta,t*push)
 }
 
 // Concentrate yielding in one link at the rim. A thinner section bears
 // more stress for the same pull. If supported again, it relaxes instead.
-function drawNeck(strand,plate,hard) {
+function drawNeck(strand,plate,hard,rim) {
   const {nodes,neck:i} = strand
   const a = nodes[i-1], b = nodes[i]
-  const outside = ((a.p.x+b.p.x)*.5-plate.x)**2+((a.p.z+b.p.z)*.5-plate.z)**2 > plateRadius**2
+  const outside = ((a.p.x+b.p.x)*.5-plate.x)**2+((a.p.z+b.p.z)*.5-plate.z)**2 > rim**2
   // Smooth signed tension: the constraints can alternate push and pull
   // as the tip hangs at rest. Only the net pull should extend it.
   const load = -b.lambda/(gravity*step**2*(5+4*hard))
@@ -384,9 +391,9 @@ function closeValve(strand,nozzle) {
 
 // A hanging loop can carry tension briefly, but can't tow the whole
 // deposit off the plate. Only neck a loaded link beyond the support edge.
-function findTear(strand,plate,hard) {
+function findTear(strand,plate,hard,rim) {
   const {nodes} = strand
-  if (strand.neck!=null) return drawNeck(strand,plate,hard)
+  if (strand.neck!=null) return drawNeck(strand,plate,hard,rim)
   const threshold = .07+.05*hard
   // A stream missing the plate has no deposit to pull on. Shed the
   // weight of long spills below the visible area, not under the nozzle.
@@ -396,13 +403,16 @@ function findTear(strand,plate,hard) {
     const a = nodes[i-1], b = nodes[i]
     const x = (a.p.x+b.p.x)/2-plate.x
     const z = (a.p.z+b.p.z)/2-plate.z
-    const outside = x*x+z*z > plateRadius**2
+    const outside = x*x+z*z > rim**2
     const stretch = a.p.distanceTo(b.p)/b.length-1
     const hanging = Math.max(a.p.y,b.p.y) < (supported ? 2*radius : spillDepth)
     // Even a nearly stationary tail can hang under substantial tension.
     // The XPBD multiplier divided by dt² estimates the load per unit mass.
     const crossesTop = (a.p.y<0) !== (b.p.y<0)
-    const load = crossesTop ? -b.lambda/(gravity*step**2) : 0
+    // On the curved cone a tail can take most of the load above the
+    // lip, well beyond the wall. Probe there too, including after settling.
+    const exposed = supported && Math.min(a.overhang,b.overhang)===1
+    const load = crossesTop || exposed ? -b.lambda/(gravity*step**2) : 0
     const stress = Math.max(stretch/threshold,load/(5+4*hard))
     if (outside && hanging && b.lambda < 0 && stress > 1) {
       b.strainTime += step * Math.min(2,stress)
@@ -448,7 +458,8 @@ function splitStrand(strand,index) {
 }
 
 export class CreamLab {
-  constructor() {
+  constructor(container='plate') {
+    this.container = container
     this.settings = {...defaults}
     this.clear()
   }
@@ -458,7 +469,7 @@ export class CreamLab {
     this.target = new Vector3()
     this.strands = []
     this.bonds = []
-    this.volume = this.seconds = this.remainder = 0
+    this.volume = this.discardedVolume = this.seconds = this.remainder = 0
     this.active = null
     this.pending = null
     this.lipRemaining = 0
@@ -499,11 +510,13 @@ export class CreamLab {
 
   get moving() {
     return !!this.active || !!this.pending || !this.plate.equals(this.target) || this.nozzle !== this.settings.gap
-      || this.strands.some(s=>(s.finish && !s.finish.done) || s.nodes.some(n=>n.p.y>spillDepth &&
+      || this.strands.some(s=>(s.finish && !s.finish.done) || s.nodes.some(n=>n.p.y>=recycleBelow &&
         (!n.sleeping || n.tip?.age<tipRecovery)))
   }
 
   tick() {
+    const cone = this.container==='cone'
+    const rim = cone ? coneRadius : plateRadius
     const {flow, gap, stiffness, adhesion, bonding} = this.settings
     const hard = stiffness / 100
     const stick = adhesion / 100
@@ -537,6 +550,7 @@ export class CreamLab {
 
     const nodes = []
     for (const strand of this.strands) {
+      const landing = cone && strand.finish && strand.nodes.some(n=>n.contact)
       for (const [i,n] of strand.nodes.entries()) {
         if (n.tip && n.tip.age<tipRecovery) retractTip(n)
         // Read both neighbors before prediction. A vertical segment bends
@@ -551,7 +565,20 @@ export class CreamLab {
         n.old.copy(n.p)
         n.lambda = 0
         n.bend.setScalar(0)
+        if (cone) {
+          // Folds can slide past each other under the rim. Beyond the
+          // lip, a long unsupported fold yields before a short curl does.
+          const r = Math.hypot(n.p.x-this.plate.x,n.p.z-this.plate.z)
+          n.overhang = Math.min(1,Math.max(0,(r-coneRadius-.2)/radius))
+          const depth = Math.min(1,Math.max(0,-n.p.y/radius))
+          n.gripScale = (1-.7*depth)*(1-.96*n.overhang)
+        }
         n.v.y -= gravity*step
+        // Resist a fast collapse of the released column over the bowl.
+        // Slow settling and free spills retain their usual damping.
+        if (landing && n.p.y>0 && n.v.y < -6) {
+          n.v.y *= 1-(1-n.overhang)*Math.min(.2,(-n.v.y-6)*.04)
+        }
         n.v.multiplyScalar(.965)
         n.p.addScaledVector(n.v,step)
         n.index = i
@@ -606,17 +633,22 @@ export class CreamLab {
           avoidNozzle(p,this.nozzle,clearance)
           n.load += Math.max(0,y-p.y)
         }
-        projectPlate(n,this.plate,shift,hard,stick)
+        if (cone) projectCone(n,this.plate,shift,hard,stick)
+        else projectPlate(n,this.plate,shift,hard,stick)
       }
-      for (const strand of this.strands) projectNeck(strand,this.plate)
+      for (const strand of this.strands) projectNeck(strand,this.plate,cone)
       if (tip) {
         // A slight outlet imperfection breaks the symmetry of an exactly
         // vertical column. No lateral path, folding period or angle is prescribed.
         const depth = attached.feed
-        tip.p.set(.012*depth,this.nozzle-depth,.004*depth)
+        // A small start-up deflection decays over the first few cm.
+        // A perfectly fixed inclination locks successive folds in one plane.
+        const tiltX = cone ? .004+.028*Math.exp(-attached.length/2) : .012
+        const tiltZ = cone ? -.012 : .004
+        tip.p.set(tiltX*depth,this.nozzle-depth,tiltZ*depth)
         if (neck) {
           const length = depth + spacing
-          delta.set(.012*length,this.nozzle-length,.004*length)
+          delta.set(tiltX*length,this.nozzle-length,tiltZ*length)
           neck.p.lerp(delta,1-depth/spacing)
         }
       }
@@ -624,18 +656,27 @@ export class CreamLab {
     for (const n of nodes) {
       settleNode(n,movingTool || n === tip || n === neck)
     }
-    if (bonding && stick) updateBonds(this.bonds,pairs,compression,stick)
+    if (bonding && stick) updateBonds(this.bonds,pairs,compression,stick,cone ? this.plate : null)
     for (let i=this.strands.length-1; i>=0; i--) {
       const strand = this.strands[i]
       deform(strand.nodes,hard)
       yieldBends(strand.nodes,hard)
       finishPour(strand,this.nozzle,!!this.active)
-      const cut = findTear(strand,this.plate,hard)
+      const cut = findTear(strand,this.plate,hard,rim)
       if (cut>=0) this.strands.splice(i,0,splitStrand(strand,cut))
     }
-    if (nodes.length >= limit) {
-      this.release()
-      this.full = true
+    // Count only live material. Never trim a strand still carrying tension
+    // across the rim. Bonds below the vessel have already been released.
+    let live = nodes.length
+    for (let i=this.strands.length-1; i>=0; i--) {
+      const strand = this.strands[i]
+      if (strand===this.active || strand===this.pending ||
+          !strand.nodes.every(n=>n.p.y<recycleBelow)) continue
+      this.discardedVolume += strand.length*area
+      live -= strand.nodes.length
+      this.strands.splice(i,1)
     }
+    this.full = live >= limit
+    if (this.full) this.release()
   }
 }

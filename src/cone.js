@@ -6,13 +6,19 @@ const bowl = [[.932,1.2],[.912,.91],[.876,.73],[.81,.59],[.63,.35],[.613,.15],
     [.464,-1.25],[0,-1.25]]
 export const outerLipRadius = Math.max(...lip.map(([radius]) => radius))
 export const innerProfile = [...lip.slice(5,-1), ...bowl]
+export const gridTop = .165
+const collar = [[.665,.11],[.74,.14],[.77,.16],[.776,.19],[.75,.235],[.715,.29],
+  [.723,.324],[.81,.422],[.895,.55],[.96,.71],[.99,.87],[1.005,1.175]]
+// Outer envelope includes the tips of the waffle ribs on the handle.
+export const outerProfile = [[.53,-1.408],[.582,-1.12],[.715,.13],
+  ...collar.slice(1),...lip.slice(1,5)]
 
 // Keep both the incoming stream and the settled surface inside the bowl.
-export function wallRadius(y) {
+export function wallRadius(y,inset=.008) {
   if (y > innerProfile[0][1]) return Infinity
   for (let i=1; i<innerProfile.length; i++) {
     const [r0,y0] = innerProfile[i-1], [r1,y1] = innerProfile[i]
-    if (y >= y1) return r0 + (r1-r0)*(y0-y)/(y0-y1) - .008
+    if (y >= y1) return r0 + (r1-r0)*(y0-y)/(y0-y1) - inset
   }
   return 0
 }
@@ -79,8 +85,7 @@ export function createCone() {
     [.552,-1.14],[.582,-1.12],[.582,-1.112],[.54,-1.11]], 0xefba74)
 
   // Rounded bowl, narrow collar and a thin lip that flares outwards.
-  turn([[.665,.11],[.74,.14],[.77,.16],[.776,.19],[.75,.235],[.715,.29],
-    [.723,.324],[.81,.422],[.895,.55],[.96,.71],[.99,.87],[1.005,1.175]],
+  turn(collar,
     ['#c28742','#edb668','#ffda93','#ffd18a','#f5bf74','#e2a255',
      '#e4a65b','#efb568','#f5bd73','#faca81','#ffda93','#eeb164'])
   turn(lip, 0xffcf83)
@@ -115,7 +120,7 @@ export function createCone() {
     mesh.computeVertexNormals()
     add(mesh)
   }
-  grid(-1.255, .165, .47, .62, .038, .20)
+  grid(-1.255, gridTop, .47, .62, .038, .20)
 
   // Short radial braces around the inside of the bowl.
   const braces = new THREE.InstancedMesh(new THREE.BoxGeometry(.038,.27,.112),

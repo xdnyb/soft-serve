@@ -178,3 +178,49 @@
   #cream-lab .buttons { gap: 6px; }
   #cream-lab .buttons button { font-size: 14px; padding: 0; }
 }
+
+#cream-lab .vessels, #cream-lab .vessels [role=group] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#cream-lab .vessels { margin-bottom: 14px; }
+#cream-lab .vessels [role=group] {
+  background: #eff0f4;
+  border-radius: 13px;
+  padding: 3px;
+  width: min(62%,220px);
+}
+#cream-lab .vessels button {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  height: 33px;
+  width: 50%;
+  padding: 0;
+  background: transparent;
+  border-radius: 10px;
+}
+#cream-lab .vessels [role=group] [aria-pressed=true] {
+  background: white;
+  box-shadow: 0 1px 4px #0002;
+}
+#cream-lab .vessels .cutaway {
+  width: 28%;
+  height: 38px;
+  gap: 5px;
+  color: #06c;
+  background: #eaf3ff;
+  border-radius: 20px;
+}
+#cream-lab .cutaway svg { width: 18px; height: 18px; }
+#cream-lab .vessels .cutaway[aria-pressed=true] { background: var(--blue); color: white; }
+#cream-lab .cutaway[hidden] { display: none; }
+@media (max-width: 759px) and (orientation: portrait) {
+  #cream-lab section.live { padding-top: 12px; }
+  #cream-lab .live .buttons { margin-top: 16px; }
+}
+@media (max-height: 700px) {
+  #cream-lab .vessels { margin-bottom: 7px; }
+  #cream-lab .live .buttons { margin-top: 10px; }
+}
