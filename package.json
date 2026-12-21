@@ -8,6 +8,8 @@
     "preview": "vite preview",
     "phone": "npm run build && node scripts/phone.mjs",
     "test": "node --test",
+    "compare:pour": "node scripts/compare-pour.mjs",
+    "compare:motion": "node scripts/compare-motion.mjs",
     "replay": "node scripts/replay.mjs"
   },
   "dependencies": {

@@ -6,8 +6,8 @@ import { orientation } from '../src/motion.js'
 import { advanceGesture } from '../src/gesture.js'
 import { servingOffset } from '../src/dispenser.js'
 
-function simulate(phase=true, hz=60) {
-  const track = createFreeTracker({phase})
+function simulate(phase=true, hz=60, steady=false, natural=false, smoothTurns=false) {
+  const track = createFreeTracker({phase,steady,natural,smoothTurns})
   const display = new Vector2(), dt = 1000/hz
   const pose = orientation({alpha:0,beta:75,gamma:0})
   const inverse = pose.clone().invert()
@@ -16,17 +16,19 @@ function simulate(phase=true, hz=60) {
     const acceleration = new Vector3(x,-z,0).applyQuaternion(inverse)
     const goal = track({acceleration},time+=ms,pose)
     if (!goal) return null
+    step.target=goal.clone()
     advanceGesture(display,goal,ms,20)
     return servingOffset(display,track.yaw,new Vector2(),phase)
   }
   for (let i=0;i<hz*1.5;i++) step()
+  step.turning = ()=>track.circling
   return step
 }
 
 // Accelerate a 3 cm radius hand orbit smoothly over two turns.
 // Compare the last complete turn to the relative landing, not the hand.
-function angularError(phase, period, sign, hz) {
-  const step = simulate(phase,hz)
+function angularError(phase, period, sign, hz, steady=false, natural=false) {
+  const step = simulate(phase,hz,steady,natural)
   const w = sign*2*Math.PI/period, k = 1/(2*period)
   const n = Math.round(period*hz)
   let error = 0, previous
@@ -53,14 +55,59 @@ test('the relative landing keeps winding and reduces steady orbit angle error',(
       const old=angularError(false,period,sign,hz)
       const next=angularError(true,period,sign,hz)
       assert.ok(next<30 && next<old,JSON.stringify({period,hz,sign,next,old}))
+      const natural=angularError(true,period,sign,hz,true,true)
+      assert.ok(natural<30 && natural<old,JSON.stringify({period,hz,sign,natural,old}))
+      const stable=angularError(true,period,sign,hz,true)
+      assert.ok(stable<30 && stable<old,JSON.stringify({period,hz,sign,stable,old}))
     }
   }
 })
 
-test('a tangential start responds promptly without backtracking on the first turn',()=>{
+for (const mode of ['steady','natural','smooth']) test(mode+' suppresses a brief backtrack but follows a sustained reversal',()=>{
+  for (const hz of [30,60,120]) for (const sign of [-1,1]) {
+    const step = simulate(true,hz,true,mode!=='steady',mode==='smooth')
+    let p, back=0, reverse=0
+    for (let i=0;i<5*hz;i++) {
+      const t=i/hz
+      const pulse=t>3 && t<3.18 ? .95*Math.sin(Math.PI*(t-3)/.18) : 0
+      const angle=4.5*t-pulse
+      const q=step(Math.cos(angle),sign*Math.sin(angle))
+      if (t>=3) back+=Math.max(0,-sign*Math.atan2(p.cross(q),p.dot(q)))
+      p=q
+    }
+    assert.ok(step.turning() && back<.02)
+    for (let i=0;i<.4*hz;i++) {
+      const lastTarget=step.target
+      const angle=4.5*(5-i/hz)
+      const q=step(Math.cos(angle),sign*Math.sin(angle))
+      if (mode==='smooth') assert.ok(step.target.distanceTo(lastTarget)*hz<12)
+      reverse-=sign*Math.atan2(p.cross(q),p.dot(q))
+      p=q
+    }
+    assert.ok(reverse>1)
+    for (let i=0;i<hz;i++) p=step()
+    assert.ok(!step.turning())
+    assert.equal(step(0,0,500),null)
+    for (let i=0;i<hz;i++) p=step()
+    assert.ok(p.length()<.001 && !step.turning())
+  }
+})
+
+for (const mode of ['steady','natural','smooth']) test(mode+' leaves straight strokes through the centre unchanged',()=>{
+  const original=simulate(), steady=simulate(true,60,true,mode!=='steady',mode==='smooth')
+  for (const [x,z] of [[1,0],[0,1],[1,-1]]) {
+    for (let i=0;i<240;i++) {
+      const a=i<180 ? Math.sin(i*.09) : 0
+      assert.ok(original(x*a,z*a).distanceTo(steady(x*a,z*a))<1e-8)
+      assert.ok(!steady.turning())
+    }
+  }
+})
+
+for (const natural of [false,true]) test((natural?'natural':'phase')+' tangential start responds promptly without backtracking on the first turn',()=>{
   for (const hz of [30,60,120]) for (const sign of [-1,1]) {
     for (const period of [1,1.3,1.6]) {
-      const step=simulate(true,hz)
+      const step=simulate(true,hz,natural,natural)
       const w=sign*2*Math.PI/period, ramp=.36
       let previous, backtrack=0, forward=0, onset=Infinity
       for(let i=0;i<1.6*hz;i++) {
@@ -125,9 +172,9 @@ test('changing winding, stopping and recalibrating clear the old orbit',()=>{
   assert.ok(p.length()<.001)
 })
 
-test('weak pulses in a turn-around pause are damped without locking the old direction',()=>{
+for (const natural of [false,true]) test((natural?'natural':'phase')+' weak pulses in a turn-around pause are damped without locking the old direction',()=>{
   for (const hz of [30,60,120]) for (const sign of [-1,1]) {
-    const step=simulate(true,hz)
+    const step=simulate(true,hz,natural,natural)
     for (let i=0;i<3*hz;i++) step(Math.cos(6*i/hz),sign*Math.sin(6*i/hz))
     let prev, travel=0
     for (let i=0;i<hz;i++) {
@@ -142,4 +189,19 @@ test('weak pulses in a turn-around pause are damped without locking the old dire
       prev=p
     }
   }
+})
+
+test('natural responds to a deliberate change in orbit size',()=>{
+  const step=simulate(true,60,true,true)
+  const radii=[]
+  for (const amplitude of [.4,1.2,.4]) {
+    let total=0
+    for (let i=0;i<180;i++) {
+      const angle=i*Math.PI/30
+      const p=step(amplitude*Math.cos(angle),amplitude*Math.sin(angle))
+      if (i>=120) total+=p.length()
+    }
+    radii.push(total/60)
+  }
+  assert.ok(radii[1]>1.2*Math.max(radii[0],radii[2]),JSON.stringify(radii))
 })

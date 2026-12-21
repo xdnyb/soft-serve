@@ -78,17 +78,26 @@ function lateralReach(position,velocity) {
   return {update,reset,get weight(){return weight}}
 }
 
+// The phone and offline replay must interpret the same recording tag.
+export function trackingOptions(algorithm) {
+  const smoothTurns = algorithm==='smooth'
+  const natural = smoothTurns || algorithm==='natural'
+  const steady = natural || algorithm==='steady'
+  const phase = steady || algorithm==='phase'
+  return {smoothTurns,natural,steady,phase,free:phase || algorithm==='free'}
+}
+
 // Rotate acceleration into the initial horizontal plane. The phone's right
 // edge remains horizontal through a pitch to face-up, unlike its normal.
-export function createFreeTracker({phase = false} = {}) {
-  const response = phase ? createPhaseResponse() : null
+export function createFreeTracker({smoothTurns = false, natural = smoothTurns, steady = natural, phase = steady} = {}) {
+  const response = phase ? createPhaseResponse(steady,natural,smoothTurns) : null
   const right = new Vector3(), toward = new Vector3(), edge = new Vector3()
   const normal = new Vector3(), anchor = new Vector3(), world = new Vector3()
   const drift = new Vector2(), bias = new Vector2(), input = new Vector2(), filtered = new Vector2()
   const velocity = new Vector2(), position = new Vector2(), point = new Vector2()
   const reach = lateralReach(position,velocity)
   const gravity = new Vector3()
-  let neutral, polarity, rocking
+  let neutral, polarity, rocking, recentPeak
   let xx, zz, heading, raw, last, start, count, calibrated, quiet, pitch, active
   function estimate(dt,strength) {
     const stroke = reach.update(point,track.yaw,track.roll,dt,strength)
@@ -108,7 +117,7 @@ export function createFreeTracker({phase = false} = {}) {
       reach.reset()
       raw=fallback
       last=start=time
-      xx=zz=quiet=count=heading=rocking=track.yaw=track.roll=0
+      xx=zz=quiet=count=heading=recentPeak=rocking=track.yaw=track.roll=0
       calibrated=active=false
       track.mode='校准'
       anchor.copy(normal)
@@ -163,7 +172,16 @@ export function createFreeTracker({phase = false} = {}) {
     input.set(world.dot(right),world.dot(toward)).sub(bias).multiplyScalar(polarity).clampLength(0,6)
     const tilt=Math.asin(MathUtils.clamp(normal.z,-1,1))
     pitch+=(tilt-pitch)*blend(dt,.18)
-    if(preview && Math.abs(tilt-pitch)>.03) input.set(0,0)
+    if (natural) {
+      // A wrist can pitch while drawing. Carry evidence of translation
+      // across the brief low-acceleration part of a stroke.
+      recentPeak=Math.max(recentPeak*Math.exp(-dt/.35),input.length())
+      if (preview) {
+        const pitching=MathUtils.smoothstep(Math.abs(tilt-pitch),.012,.04)
+        const moving=MathUtils.smoothstep(recentPeak,.25,.60)
+        input.multiplyScalar(1-.9*pitching*(1-moving))
+      }
+    } else if (preview && Math.abs(tilt-pitch)>.03) input.set(0,0)
     filtered.lerp(input,blend(dt,.045))
     const strength=filtered.length()
     quiet=strength<(raw ? .16 : .075)?quiet+dt:0
@@ -201,6 +219,6 @@ export function createFreeTracker({phase = false} = {}) {
     return estimate(dt,strength)
   }
   track.roll=track.yaw=0
-  track.circling=false
+  Object.defineProperty(track,'circling',{get:()=>response?.circling ?? false})
   return track
 }

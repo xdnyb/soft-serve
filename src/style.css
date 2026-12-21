@@ -44,6 +44,13 @@ footer { flex-direction: column; gap: 12px; bottom: max(4dvh, env(safe-area-inse
 #trial, #motion { background: #0071e3; color: white; font: inherit; width: auto; padding: 0 20px; border-radius: 24px; }
 button:disabled { opacity: .6; }
 #status { color: #6e6e73; font-size: 13px; white-space: normal; max-width: 92vw; text-align: center; }
+/* The cone slides behind the hint as the camera follows taller folds. */
+footer:has(#dispense:not([hidden])) #status {
+  background: rgb(255 255 255 / 90%);
+  border-radius: 12px;
+  padding: 4px 10px;
+  max-width: calc(92vw - 20px);
+}
 #status:empty, span[hidden] { display: none; }
 @media (max-width: 365px) {
   .actions { gap: 7px; }
@@ -118,6 +125,20 @@ button[hidden] { display: none; }
   color: #0066cc;
 }
 #debug[aria-pressed="true"]:not([hidden]) + #lab-open { display: flex; }
-#tracking:not([hidden]) { display: flex; padding: 3px; border-radius: 20px; background: #f5f5f7; }
-#tracking button { width: 86px; height: 32px; font-size: 13px; border-radius: 16px; }
-#tracking [aria-pressed="true"] { background: white; box-shadow: 0 1px 4px #0002; color: #0066cc; }
+#cream-mode {
+  display: none;
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 15px);
+  right: calc(env(safe-area-inset-right) + 64px);
+}
+#debug[aria-pressed="true"]:not([hidden]) ~ #cream-mode,
+:is(#tracking,#flow-mode):not([hidden]) { display: flex; padding: 3px; border-radius: 20px; background: #f5f5f7; }
+:is(#tracking,#cream-mode,#flow-mode) button { width: 86px; height: 32px; font-size: 13px; border-radius: 16px; }
+#cream-mode button { width: min(17vw,68px); }
+#tracking button { width: min(15.5vw,76px); padding: 0; white-space: nowrap; }
+#flow-mode button { width: min(31vw,132px); padding: 0; white-space: nowrap; }
+@media (max-width: 370px) {
+  #tracking button, #flow-mode button { font-size: 12px; }
+}
+:is(#tracking,#cream-mode,#flow-mode) [aria-pressed="true"] { background: white; box-shadow: 0 1px 4px #0002; color: #0066cc; }
+@media (max-width: 360px) { #lab-open { padding: 0 9px; font-size: 13px; } }

@@ -1,4 +1,4 @@
-import { createFreeTracker } from './free.js'
+import { createFreeTracker, trackingOptions } from './free.js'
 import { advanceGesture, createGestureTracker, createOrbitFilter } from './gesture.js'
 import { followHeight, frameDispenser, overview, gripY, gripRoll, pourLevel, servingOffset, workingDistance } from './dispenser.js'
 import { createWindowTracker } from './motion.js'
@@ -6,6 +6,7 @@ import { MathUtils, Vector2, Vector3, Quaternion } from 'three'
 import { createTrail } from './trail.js'
 import { createRecording } from './recording.js'
 import { createCream } from './cream.js'
+import { createPhysicalCream } from './physical-cream.js'
 
 export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
   const start = document.querySelector('#trial')
@@ -33,24 +34,43 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
   const debug = document.querySelector('#debug')
   const tracking = document.querySelector('#tracking')
   const choices = tracking.querySelectorAll('button')
-  let selected = tracking.querySelector('[aria-pressed="true"]')
-  let phase, free
+  const recipes = document.querySelectorAll('#cream-mode button')
+  const flowPanel = document.querySelector('#flow-mode')
+  const flows = flowPanel.querySelectorAll('button')
+  let flowMode, debugging = false, physical = true
+  function selectFlow(button) {
+    flowMode = button.dataset.flow
+    for (const choice of flows) choice.setAttribute('aria-pressed', String(choice===button))
+  }
+  for (const button of flows) button.onclick = () => selectFlow(button)
+  selectFlow(flows[0])
+  function selectCream(button) {
+    physical = button.dataset.cream === 'physical'
+    flowPanel.hidden = !debugging || !physical
+    for (const choice of recipes) choice.setAttribute('aria-pressed', String(choice===button))
+  }
+  for (const button of recipes) button.onclick = () => selectCream(button)
+  const defaultAlgorithm = tracking.querySelector('[aria-pressed="true"]')
+  let selected, options
   function selectAlgorithm(button) {
     selected = button
-    phase = button.dataset.algorithm === 'phase'
-    free = phase || button.dataset.algorithm === 'free'
+    options = trackingOptions(button.dataset.algorithm)
     for (const choice of choices) choice.setAttribute('aria-pressed', String(choice === button))
   }
   for (const button of choices) button.onclick = () => selectAlgorithm(button)
-  selectAlgorithm(selected)
-  let debugging = false
+  selectAlgorithm(defaultAlgorithm)
   debug.onclick = () => {
     debugging = !debugging
     debug.setAttribute('aria-pressed',String(debugging))
     tracking.hidden = !debugging
-    if (!debugging) selectAlgorithm(tracking.querySelector('[data-algorithm="phase"]'))
+    flowPanel.hidden = !debugging || !physical
+    if (!debugging) {
+      selectAlgorithm(defaultAlgorithm)
+      selectCream(recipes[0])
+      selectFlow(flows[0])
+    }
   }
-  const newTracker = () => free ? createFreeTracker({phase}) : createGestureTracker({frameFiltered:true})
+  const newTracker = () => options.free ? createFreeTracker(options) : createGestureTracker({frameFiltered:true})
   const observe = document.querySelector('#motion')
   const status = document.querySelector('#status')
   const hint = document.querySelector('footer span')
@@ -79,7 +99,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     view.calibrate()
     if (!finished) {
       recording?.mark('reset',performance.now())
-      trail.reset(true,debugging)
+      trail.reset(true)
     }
     if (!finished && !manual) {
       release()
@@ -97,6 +117,15 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     draw()
   }
   let cream, track, timeout, last, owner, manual, ready, finished
+  let capped = false
+  function showCapacity() {
+    if (!ready) return
+    capped = !!cream.full
+    dispense.disabled = capped
+    dispense.textContent = capped ? '已达上限' : '按住出料'
+    status.textContent = capped ? '已达上限，可完成制作或等掉落后再试' :
+      manual ? '模拟模式 · 按住出料键并拖动画圈' : '按住出料，在身前轻轻移动手机'
+  }
   const point = new Vector2()
   const display = new Vector2()
   const orbit = createOrbitFilter()
@@ -117,11 +146,11 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     cream?.pause()
     owner = undefined
     delete dispense.dataset.held
-    dispense.textContent = '按住出料'
+    dispense.textContent = capped ? '已达上限' : '按住出料'
     draw()
   }
   function press(id) {
-    if (!ready || finished || owner !== undefined) return
+    if (!ready || capped || finished || owner !== undefined) return
     owner = id
     recording?.mark("down",performance.now())
     last = performance.now()
@@ -165,8 +194,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     recording?.mark("manual",performance.now())
     manual = ready = true
     point.set(0,0)
-    dispense.disabled = false
-    status.textContent = '模拟模式 · 按住出料键并拖动画圈'
+    showCapacity()
   }
   function receive(event) {
     const now = performance.now()
@@ -188,7 +216,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
           point.set(0,0)
           draw()
         }
-        const hint = !free && Math.abs(orientationSample.beta)<20 ? '请竖起手机再握稳' : '握稳手机，正在校准'
+        const hint = !options.free && Math.abs(orientationSample.beta)<20 ? '请竖起手机再握稳' : '握稳手机，正在校准'
         if (status.textContent !== hint) status.textContent = hint
       }
       return
@@ -201,8 +229,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     recording?.mark('ready',now)
     draw()
     ready = true
-    dispense.disabled = false
-    status.textContent = '按住出料，在身前轻轻移动手机'
+    showCapacity()
   }
   function exit() {
     release()
@@ -243,6 +270,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     panel.hidden = true
     controls.maxDistance = defaultMaxDistance
     tracking.hidden = !debugging
+    flowPanel.hidden = !debugging || !physical
     debug.hidden = start.parentElement.hidden = hint.hidden = false
     status.textContent = '竖直握手机，开启后静止一秒'
     controls.target.set(0,0,0)
@@ -250,7 +278,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
   }
   finish.onclick = exit
   start.onclick = async () => {
-    debug.hidden = tracking.hidden = true
+    debug.hidden = tracking.hidden = flowPanel.hidden = true
     leavePreview()
     const api = window.DeviceMotionEvent
     const desktop = !navigator.maxTouchPoints
@@ -274,9 +302,11 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     dispense.disabled = true
     finish.textContent = '完成'
     const started = performance.now()
-    recording = debugging ? createRecording(started) : null
-    if (free) recording?.mark(selected.dataset.algorithm,started)
-    trail.reset(true,debugging)
+    recording = createRecording(started)
+    recording.mark(physical ? 'cream-physical' : 'cream-classic',started)
+    if (physical) recording.mark('flow-'+flowMode,started)
+    if (options.free) recording.mark(selected.dataset.algorithm,started)
+    trail.reset(true)
     contact.set(0,0)
     manual = ready = finished = false
     useView = true
@@ -287,7 +317,9 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     focus = 0
     reveal = undefined
     lastFrame = undefined
-    cream = createCream({meshInterval:1/30})
+    capped = false
+    dispense.textContent = '按住出料'
+    cream = physical ? createPhysicalCream(flowMode) : createCream({meshInterval:1/30})
     cup.add(cream.mesh)
     controls.enabled = false
     controls.enableDamping = false
@@ -303,7 +335,6 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
   return function update(camera,time) {
     if (!cream) return false
     const observing = view.active && useView
-    if (finished && reveal === undefined && !observing) return false
     const circling = !finished && !manual && ready && track?.circling
     const dt = lastFrame === undefined ? 16 : time-lastFrame
     lastFrame = time
@@ -311,6 +342,15 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
       fromPosition.copy(camera.position)
       fromRotation.copy(camera.quaternion)
     }
+    if (reveal !== undefined) {
+      reveal += MathUtils.clamp(dt,1,50)
+      lean(finalRoll*(1-MathUtils.smoothstep(reveal,0,720)))
+    }
+    if (finished && cream.moving) {
+      cream.settle(dt/1000,cup.rotation.z)
+      if (cream.moving) draw()
+    }
+    if (finished && reveal === undefined && !observing) return false
     let distance = workingDistance
     if (finished) {
       const full = overview(cream.height,camera.fov)
@@ -328,9 +368,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
       camera.position.set(0,0,distance).applyQuaternion(camera.quaternion).add(controls.target)
     }
     if (reveal !== undefined) {
-      reveal += MathUtils.clamp(dt,1,50)
       const ease = MathUtils.smoothstep(reveal,0,720)
-      lean(finalRoll*(1-ease))
       camera.position.lerp(fromPosition,1-ease)
       camera.quaternion.slerp(fromRotation,1-ease)
       if (ease===1) reveal = undefined
@@ -338,20 +376,23 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     }
     if (!finished) {
       const follow = !manual
-      const target = free ? point : orbit(point,dt,circling)
+      const target = options.free ? point : orbit(point,dt,circling)
       if (follow && advanceGesture(display,target,dt,20)) draw()
-      const yaw = follow && view.active ? (free ? track.yaw : view.yaw) : 0
-      servingOffset(follow ? display : point,yaw,offset,phase)
-      const roll = follow && free && ready ? gripRoll(track.roll,cream.height) : 0
+      const yaw = follow && view.active ? (options.free ? track.yaw : view.yaw) : 0
+      servingOffset(follow ? display : point,yaw,offset,options.phase)
+      const roll = follow && options.free && ready ? gripRoll(track.roll,cream.height) : 0
       lean(roll)
       const frame = frameDispenser(camera,offset,controls.target.y,cream.height,contact,yaw,roll,pourLevel(cream.height))
-      if (debugging) trail.update(contact,time)
+      trail.update(contact,time)
       ball.visible = ready && !cream.started && owner === undefined
       if (ball.visible) ball.position.set(contact.x,1.55,contact.y)
-      if (owner !== undefined) {
-        cream.step(contact,(time-last)/1000,true,frame)
+      const held = owner !== undefined
+      if (physical || held) {
+        cream.step(contact,(held ? time-last : dt)/1000,held,frame)
         last = time
-        draw()
+        if (physical && held && !cream.pouring) release()
+        if (!!cream.full !== capped) showCapacity()
+        if (cream.moving || owner !== undefined) draw()
       }
       recording?.frame(time,manual,ready,owner !== undefined,point,follow ? display : point,
         yaw,camera.rotation.x,contact,cream.height)

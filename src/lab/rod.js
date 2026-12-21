@@ -255,6 +255,18 @@ function avoidNozzle(p, height, radius) {
   }
 }
 
+// The solver works in rim coordinates. Rotate just the nozzle constraint
+// into the vertical frame, leaving the wafer and its contact mask fixed.
+const vertical = new Vector3()
+function avoidTiltedNozzle(p,up,head,radius) {
+  vertical.set(p.x*up.y-p.y*up.x,p.dot(up),p.z)
+  const x = vertical.x, y = vertical.y
+  avoidNozzle(vertical,head,radius)
+  p.x += (vertical.x-x)*up.y+(vertical.y-y)*up.x
+  p.y += (vertical.y-y)*up.y-(vertical.x-x)*up.x
+  p.z = vertical.z
+}
+
 // Project onto the nearest part of the solid plate. Outside the rim the
 // contact normal turns continuously from up to sideways to down.
 function projectPlate(n,plate,shift,hard,stick) {
@@ -358,12 +370,12 @@ function retractTip(n) {
 // A short, unmetered surface extension of the last deposited section.
 // The valve closes immediately. The thin film at the lip draws out as
 // the existing strand falls away, without pulling the pile back up.
-function finishPour(strand,nozzle,restart) {
+function finishPour(strand,outlet,restart) {
   const end = strand.nodes.at(-1), finish = strand.finish
   if (!finish || finish.done) return
   if (finish.pinch<1) {
     finish.age += step
-    finish.offset.set(0,nozzle,0).sub(end.p)
+    finish.offset.subVectors(outlet,end.p)
     const stretch = (finish.offset.length()-strand.feed)/1.2
     finish.pinch = restart ? 1 : Math.min(1,Math.max(finish.pinch,stretch,finish.age/.14))
     if (finish.pinch<1) return
@@ -384,8 +396,8 @@ function finishPour(strand,nozzle,restart) {
   finish.done = t===1
 }
 
-function closeValve(strand,nozzle) {
-  const offset = new Vector3(0,nozzle,0).sub(strand.nodes.at(-1).p)
+function closeValve(strand,outlet) {
+  const offset = outlet.clone().sub(strand.nodes.at(-1).p)
   strand.finish = {offset,age:0,pinch:0,done:false}
 }
 
@@ -397,7 +409,15 @@ function findTear(strand,plate,hard,rim) {
   const threshold = .07+.05*hard
   // A stream missing the plate has no deposit to pull on. Shed the
   // weight of long spills below the visible area, not under the nozzle.
-  const supported = nodes.some(n=>n.contact)
+  // A second pour may hang from a bonded layer without touching the
+  // wafer itself. Its tail still bears weight and can tear at the rim.
+  const supported = nodes.some(n=>{
+    if (n.contact) return true
+    if (rim===coneRadius) {
+      for (const other of n.neighbors) if (other.strand!==strand) return true
+    }
+    return false
+  })
   let weakest = -1
   for (let i=3; i<=nodes.length-3; i++) {
     const a = nodes[i-1], b = nodes[i]
@@ -412,9 +432,12 @@ function findTear(strand,plate,hard,rim) {
     // On the curved cone a tail can take most of the load above the
     // lip, well beyond the wall. Probe there too, including after settling.
     const exposed = supported && Math.min(a.overhang,b.overhang)===1
+    // On a tall serving a sideways sweep can stretch a bridge long
+    // before it sags below the lip. Let that free span yield as well.
+    const bridge = exposed && x*x+z*z > (rim+1.75*radius)**2
     const load = crossesTop || exposed ? -b.lambda/(gravity*step**2) : 0
     const stress = Math.max(stretch/threshold,load/(5+4*hard))
-    if (outside && hanging && b.lambda < 0 && stress > 1) {
+    if (outside && (hanging || bridge) && b.lambda < 0 && stress > 1) {
       b.strainTime += step * Math.min(2,stress)
     } else {
       b.strainTime = Math.max(0,b.strainTime-step*2)
@@ -475,6 +498,8 @@ export class CreamLab {
     this.lipRemaining = 0
     this.full = false
     this.nozzle = this.settings.gap
+    this.up = new Vector3(0,1,0)
+    this.outlet = new Vector3(0,this.nozzle,0)
   }
 
   press() {
@@ -496,7 +521,7 @@ export class CreamLab {
     else if (nodes.length<3) {
       this.pending = this.active
       this.lipRemaining = lipTime
-    } else closeValve(this.active,this.nozzle)
+    } else closeValve(this.active,this.outlet)
     this.active = null
   }
 
@@ -524,11 +549,14 @@ export class CreamLab {
     const movingTool = shift.lengthSq()>0 || this.nozzle !== gap
     this.plate.add(shift)
     this.nozzle += Math.max(-step*8,Math.min(step*8,gap-this.nozzle))
+    const {up,outlet} = this
+    const head = this.nozzle/up.y
+    outlet.copy(up).multiplyScalar(head)
 
     if (this.pending) {
       this.lipRemaining -= step
       if (this.lipRemaining<=0) {
-        closeValve(this.pending,this.nozzle)
+        closeValve(this.pending,outlet)
         this.pending = null
       }
     }
@@ -544,7 +572,9 @@ export class CreamLab {
       if (!strand.nodes.length || strand.feed >= spacing) {
         const length = strand.nodes.length ? spacing : 0
         strand.feed -= length
-        strand.nodes.push(node(new Vector3(0,this.nozzle,0),length,speed))
+        const fresh = node(outlet.clone(),length,speed)
+        if (up.x) fresh.v.copy(up).multiplyScalar(-speed)
+        strand.nodes.push(fresh)
       }
     }
 
@@ -573,7 +603,7 @@ export class CreamLab {
           const depth = Math.min(1,Math.max(0,-n.p.y/radius))
           n.gripScale = (1-.7*depth)*(1-.96*n.overhang)
         }
-        n.v.y -= gravity*step
+        n.v.addScaledVector(up,-gravity*step)
         // Resist a fast collapse of the released column over the bowl.
         // Slow settling and free spills retain their usual damping.
         if (landing && n.p.y>0 && n.v.y < -6) {
@@ -623,14 +653,18 @@ export class CreamLab {
         // A severed end can be pressed sideways inside the opening.
         // Ease it past the lip before applying the outer wall constraint.
         const clearance = n.strand.radius
-        if (n.inBore && n.strand !== attached && p.y > this.nozzle-clearance) {
-          p.y = Math.min(p.y,Math.max(this.nozzle-clearance,n.old.y-step*8))
+        if (n.inBore) {
+          const height = p.dot(up)
+          if (n.strand !== attached && height > head-clearance) {
+            p.addScaledVector(up,Math.min(0,Math.max(head-clearance,n.old.dot(up)-step*8)-height))
+          }
+          if (p.dot(up)<=head-clearance ||
+              (n.strand === attached && (p.x*up.y-p.y*up.x)**2+p.z*p.z > .09)) n.inBore = false
         }
-        if (n.inBore && (p.y <= this.nozzle-clearance ||
-            (n.strand === attached && p.x*p.x+p.z*p.z > .09))) n.inBore = false
         if (!n.inBore && n !== tip && n !== neck) {
           const y = p.y
-          avoidNozzle(p,this.nozzle,clearance)
+          if (up.x) avoidTiltedNozzle(p,up,head,clearance)
+          else avoidNozzle(p,this.nozzle,clearance)
           n.load += Math.max(0,y-p.y)
         }
         if (cone) projectCone(n,this.plate,shift,hard,stick)
@@ -645,10 +679,14 @@ export class CreamLab {
         // A perfectly fixed inclination locks successive folds in one plane.
         const tiltX = cone ? .004+.028*Math.exp(-attached.length/2) : .012
         const tiltZ = cone ? -.012 : .004
-        tip.p.set(tiltX*depth,this.nozzle-depth,tiltZ*depth)
+        tip.p.copy(outlet).addScaledVector(up,-depth)
+        tip.p.x += tiltX*depth
+        tip.p.z = tiltZ*depth
         if (neck) {
           const length = depth + spacing
-          delta.set(tiltX*length,this.nozzle-length,tiltZ*length)
+          delta.copy(outlet).addScaledVector(up,-length)
+          delta.x += tiltX*length
+          delta.z = tiltZ*length
           neck.p.lerp(delta,1-depth/spacing)
         }
       }
@@ -661,7 +699,7 @@ export class CreamLab {
       const strand = this.strands[i]
       deform(strand.nodes,hard)
       yieldBends(strand.nodes,hard)
-      finishPour(strand,this.nozzle,!!this.active)
+      finishPour(strand,outlet,!!this.active)
       const cut = findTear(strand,this.plate,hard,rim)
       if (cut>=0) this.strands.splice(i,0,splitStrand(strand,cut))
     }

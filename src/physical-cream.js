@@ -1,0 +1,190 @@
+import { Group, MathUtils, Mesh, Vector2, Vector3 } from 'three'
+import { gripY, localLanding } from './dispenser.js'
+import { CreamLab, defaults, radius, step } from './lab/rod.js'
+import { coneRadius, coneScale, lipY } from './lab/cone-contact.js'
+import { creamSurface } from './lab/surface.js'
+import { liveShell } from './lab/live-shell.js'
+
+// Only simulate the last few cm below the hidden outlet. The rest of
+// the visible column is an extension of the same fluted cross section.
+const clearance = 2.8
+const fadeEnd = coneRadius+2.5*radius
+
+export class ServingModel extends CreamLab {
+  constructor(flowMode='original') {
+    super('cone')
+    this.flowMode = flowMode
+    this.travelSpeed = 0
+    if (flowMode==='low') this.settings.flow = 10
+    this.settings.gap = this.nozzle = clearance
+    this.outlet.y = clearance
+    this.rim = new Vector2()
+    this.height = 0
+    this.contactY = null
+  }
+
+  // The game moves the viewpoint around the grip. The lab moves a vessel
+  // under a stationary source, in cm, with zero at the rim. Use the rim
+  // intersection only once, even when the live landing is several layers up.
+  move(source,roll) {
+    localLanding(source,roll,lipY,this.rim)
+    this.target.set(-this.rim.x*coneScale,0,-this.rim.y*coneScale)
+    this.up.set(Math.sin(roll),Math.cos(roll),0)
+    if (!this.strands.length) this.plate.copy(this.target)
+  }
+
+  // Interpolate between display frames so the solver sees a steady hand
+  // velocity instead of one jump followed by several stationary ticks.
+  advance(dt) {
+    const ticks = Math.floor((this.remainder+dt+1e-10)/step)
+    const {x,z} = this.target
+    const dx = x-this.plate.x, dz = z-this.plate.z
+    this.remainder += dt
+    for (let i=ticks-1;i>=0;i--) {
+      this.target.set(x-dx*i/ticks,0,z-dz*i/ticks)
+      this.tick()
+      this.remainder -= step
+    }
+    return ticks
+  }
+
+  tick() {
+    if (this.flowMode==='adaptive') {
+      // The rim travels relative to the outlet, in cm/s. Average speed
+      // (not direction) so a turn need not interrupt the feed.
+      const speed = Math.min(14,this.target.distanceTo(this.plate)/step)
+      this.travelSpeed = this.active
+        ? MathUtils.lerp(this.travelSpeed,speed,1-Math.exp(-step/.23)) : 0
+      // Keep the original fold when stationary. Meter less on slow arcs,
+      // increasing again on fast sweeps so the strand can keep up.
+      const folding = defaults.flow-2.5*this.travelSpeed
+      const laying = 5+this.travelSpeed
+      this.settings.flow = MathUtils.clamp(Math.max(folding,laying),8.5,defaults.flow)
+    }
+    super.tick()
+    let high = -Infinity, near = -Infinity
+    for (const strand of this.strands) {
+      const feeding = strand===this.active || strand===this.pending
+      for (const n of strand.nodes) {
+        const {p} = n
+        if (n.inBore || n.overhang>=1) continue
+        // Only sections that have met a support can raise the outlet.
+        // A stretched column over the rim can look almost stationary.
+        if (feeding && !n.contact && !n.neighbors.size && n.imprint<.01) continue
+        const lateral = p.x*this.up.y-p.y*this.up.x
+        const distance = lateral*lateral+p.z*p.z
+        if (!n.contact && n.v.dot(this.up)<-4) continue
+        const surface = p.y+strand.radius*n.height
+        high = Math.max(high,surface)
+        if (distance<(2*radius)**2) near = Math.max(near,surface)
+      }
+    }
+    this.height = Math.max(0,lipY+high/coneScale)
+    this.contactY = this.active && Number.isFinite(near) ? lipY+(near-radius)/coneScale : null
+    // Leave clearance above nearby folds, with a little room to return
+    // over a higher shelf. Limit vertical speed to avoid lifting the pile.
+    if (this.active) {
+      const gap = clearance+Math.max(0,near,high-1)
+      const change = gap-this.settings.gap
+      if (Math.abs(change)>.1) this.settings.gap += MathUtils.clamp(change,-1.6*step,2.5*step)
+    }
+  }
+}
+
+// A broad turn can bring a missed stream back into view from behind.
+// Keep the near overhangs solid. Coverage instead of alpha blending lets
+// the opaque folds behind a fading spill pass the depth test.
+function spillFade(material) {
+  const fade = new Vector3(0,0,1)
+  material.alphaToCoverage = true
+  material.onBeforeCompile = shader => {
+    shader.uniforms.spill = {value:fade}
+    shader.vertexShader = 'uniform vec3 spill; varying float vPourAlpha;\n'+
+      shader.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        float edge = max(${fadeEnd}, length(spill.xy) - 1.5);
+        float outside = smoothstep(edge - 1.1, edge, length(position.xz - spill.xy));
+        vPourAlpha = mix(1.0, spill.z, outside);
+      `)
+    shader.fragmentShader = 'varying float vPourAlpha;\n'+
+      shader.fragmentShader.replace('#include <opaque_fragment>', `
+        if (vPourAlpha < 0.001) discard;
+        #include <opaque_fragment>
+        gl_FragColor.a *= vPourAlpha;
+      `)
+  }
+  return fade
+}
+
+export function createPhysicalCream(flowMode) {
+  const model = new ServingModel(flowMode)
+  const mesh = new Group()
+  // Spend fewer sub-rays on the larger game view. Keep the same grid
+  // throughout a serving so the ridges don't change as the pile grows.
+  const base = creamSurface(), shell = liveShell({cell:.135,samples:2})
+  const material = base.mesh.material
+  const fade = spillFade(material)
+  const fused = new Mesh(shell.geometry,material)
+  fused.frustumCulled = false
+  mesh.scale.setScalar(1/coneScale)
+  mesh.add(base.mesh,fused)
+  mesh.visible = false
+  const source = new Vector2()
+  let dirty = false
+  function pause() {
+    if (model.active) {
+      model.release()
+      dirty = true
+    }
+  }
+
+  function update(dt,frame) {
+    if (!model.moving && !dirty) return
+    const ticks = model.advance(MathUtils.clamp(dt,0,8*step))
+    if (!ticks && !dirty) return
+    dirty = false
+    mesh.position.set(-model.plate.x/coneScale,lipY,-model.plate.z/coneScale)
+    fade.set(model.plate.x,model.plate.z,frame?.visibility ?? fade.z)
+    let extension = 0
+    if (frame && model.active) {
+      const rimY = gripY+(lipY-gripY)*model.up.y+mesh.position.x*model.up.x
+      extension = Math.max(0,(frame.top-rimY)*coneScale-model.nozzle/model.up.y)
+    }
+    // A fully hidden, disconnected miss can more than triple the grid
+    // dimensions. Exclude it from meshing but let it keep falling.
+    const reach = Math.max(fadeEnd,model.plate.length()-1.5)+2*radius
+    const strands = fade.z ? model.strands : model.strands.filter(s=>s.nodes.some(({p})=>
+      (p.x-model.plate.x)**2+(p.z-model.plate.z)**2<reach*reach))
+    base.update(model,{extension,normals:false,strands})
+    mesh.visible = base.mesh.visible
+    fused.visible = mesh.visible && shell.update(base.mesh.geometry,model.plate,true)
+    if (fused.visible) base.mesh.visible = false
+    else if (mesh.visible) base.mesh.geometry.computeVertexNormals()
+  }
+
+  return {
+    mesh, pause,
+    step(contact,dt,held,frame) {
+      model.move(source.set(frame.sourceX,contact.y),frame.roll)
+      if (held) model.press()
+      else pause()
+      update(dt,frame)
+    },
+    settle(dt,roll) {
+      model.up.set(Math.sin(roll),Math.cos(roll),0)
+      update(dt)
+    },
+    get pouring() { return !!model.active },
+    get started() { return model.volume>0 },
+    get height() { return model.height },
+    get contactY() { return model.contactY },
+    get moving() { return dirty || model.moving },
+    get full() { return model.full },
+    dispose() {
+      mesh.removeFromParent()
+      base.mesh.geometry.dispose()
+      shell.geometry.dispose()
+      material.dispose()
+    }
+  }
+}

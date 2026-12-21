@@ -6,7 +6,6 @@ import { shellFloor as floor } from './rod.js'
 
 // The grid follows the plate in whole cells. Its spacing stays fixed when
 // the nozzle moves, a new strand enters, or a detached tail falls away.
-const cell = .115
 const level = .48
 const margin = 4
 const maxCells = 1400000
@@ -17,7 +16,7 @@ const offsetX = .0123, offsetY = .0231
 // Smoothing can grow the shell through a thin wafer. Intersect the
 // smoothed field with the free space around the cone. The grid moves
 // with the container, so its mask can be sampled once and reused.
-function coneMask() {
+function coneMask(cell) {
   const radius = Math.ceil(coneRadius/cell)+1, bottom = Math.floor(coneBottom/cell)-1
   const size = 2*radius+1, height = 2-bottom
   const mask = new Float32Array(size*size*height)
@@ -54,7 +53,7 @@ function smooth(src,dst,count,stride) {
 // identified by their lower endpoint (corner bits xyz) and their axis.
 const corner = [0,1,2,0,4,5,6,4,0,1,3,2]
 const axis = [0,1,0,1,0,1,0,1,2,2,2,2]
-export function liveShell() {
+export function liveShell({cell=.115,samples=3}={}) {
   const geometry = new BufferGeometry()
   const position = new BufferAttribute(new Float32Array(maxVertices*3),3)
   const normal = new BufferAttribute(new Float32Array(maxVertices*3),3)
@@ -62,7 +61,7 @@ export function liveShell() {
   geometry.setAttribute('position',position).setAttribute('normal',normal).setIndex(index)
   geometry.setDrawRange(0,0)
   for (const attr of [position,normal,index]) attr.setUsage(DynamicDrawUsage)
-  const fill = volumeSampler()
+  const fill = volumeSampler(samples)
   const origin = new Vector3()
   let volume = new Float32Array(0), field = new Float32Array(0)
   let edges = new Uint16Array(0)
@@ -153,7 +152,7 @@ export function liveShell() {
     smooth(field,volume,count,nx)
     smooth(volume,field,count,nx*ny)
     if (cone && origin.y<cell) {
-      excludeWafer ??= coneMask()
+      excludeWafer ??= coneMask(cell)
       excludeWafer(field,nx,ny,nz,origin,plate)
     }
     return extract(nx,ny,nz)

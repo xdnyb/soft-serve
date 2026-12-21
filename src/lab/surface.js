@@ -155,7 +155,7 @@ export function creamSurface() {
   // A single control point has no tangent or neighboring cross sections.
   // Give it a full fluted profile matching the collision ellipsoid. The
   // ordinary tube smoothing would shrink both caps into a tiny pellet.
-  function drawDrop(strand,height) {
+  function drawDrop(strand,height,axis,extension) {
     const {p,height:h} = strand.nodes[0]
     const {finish,radius:r} = strand
     const pinch = finish?.pinch ?? 0
@@ -163,12 +163,13 @@ export function creamSurface() {
     const width = r/Math.sqrt(h), depth = r*h
     const pull = finish ? finish.offset.y : height-p.y
     const top = T.MathUtils.lerp(pull+.08,1.45*depth,pinch)
-    tangent.set(0,-1,0)
-    normal.set(1,0,0)
+    tangent.copy(axis).negate()
+    normal.set(axis.y,-axis.x,0)
     function slice(y,scale,first=false) {
-      ring(center.set(p.x,p.y+y,p.z),width*scale,0,first)
+      ring(center.copy(p).addScaledVector(axis,y),width*scale,0,first)
     }
-    slice(top,open,true)
+    if (extension) slice(top+extension,open,true)
+    slice(top,open,!extension)
     slice(top*.62,.93-.49*pinch)
     slice(top*.29,.98-.18*pinch)
     slice(0,1)
@@ -177,19 +178,23 @@ export function creamSurface() {
     slice(-depth,0)
   }
 
-  function drawStrand(strand, pouring, height) {
+  function drawStrand(strand, pouring, model, extension) {
     const nodes = strand.nodes
     if (!nodes.length) return
-    if (nodes.length===1) return drawDrop(strand,height)
+    const axis = pouring ? model.up : up
+    if (nodes.length===1) return drawDrop(strand,model.nozzle,axis,extension)
     const tail = nodes.at(-1).p
     const {finish} = strand
     const size = strand.radius
     let start = count
-    tangent.copy(up).negate()
-    normal.set(1,0,0)
+    tangent.copy(axis).negate()
+    normal.set(axis.y,-axis.x,0)
     if (pouring) {
-      center.set(0,height+.08,0)
-      ring(center,radius,0,true)
+      // The game hides the nozzle. Extend the first ring of the same
+      // strand beyond the viewport, without adding mass to the solver.
+      if (extension) ring(center.copy(model.outlet).addScaledVector(axis,extension),radius,0,true)
+      start = count
+      ring(center.copy(model.outlet).addScaledVector(axis,.08),radius,0,!extension)
     } else if (finish) {
       const {offset:pull,pinch} = finish
       align(side.copy(pull).negate())
@@ -267,23 +272,24 @@ export function creamSurface() {
     smoothRidges(start,count)
   }
 
-  function update(model) {
+  function update(model,{extension=0,normals=true,strands=model.strands}={}) {
     count = 0
     geometry.userData.openRings.length = 0
     plate = model.plate
-    const rings = model.strands.reduce((sum,s)=>sum+(s.nodes.length===1 ? 7 : 2*s.nodes.length+3+
+    const rings = strands.reduce((sum,s)=>sum+(s.nodes.length===1 ? 7 : 2*s.nodes.length+3+
       (s.neck!=null ? 2 : 0)+(s.nodes[0]?.tip ? 1 : 0)+(s.nodes.at(-1)?.tip || s.finish ? 1 : 0)),0)
     if (rings) {
-      allocate(Math.ceil(rings/64)*64)
+      allocate(Math.ceil((rings+(extension ? 1 : 0))/64)*64)
       const attached = model.active ?? model.pending
-      for (const strand of model.strands) drawStrand(strand,strand===attached,model.nozzle)
+      for (const strand of strands) drawStrand(strand,strand===attached,model,
+        strand===model.active ? extension : 0)
       for (let i=0;i<count;i+=sides) {
         if (model.container==='cone') fitCone(positions,i,sides,plate)
         else fitPlate(i)
       }
       indices.array.fill(0,count*6)
       indices.needsUpdate = positions.needsUpdate = true
-      geometry.computeVertexNormals()
+      if (normals) geometry.computeVertexNormals()
       geometry.setDrawRange(0,count*6)
     }
     if (!count) geometry.setDrawRange(0,0)

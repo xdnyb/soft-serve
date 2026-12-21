@@ -1,0 +1,169 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { PerspectiveCamera, Vector2, Vector3 } from 'three'
+import { frameDispenser, gripY, localLanding, workingDistance } from '../src/dispenser.js'
+import { createPhysicalCream, ServingModel } from '../src/physical-cream.js'
+import { coneScale, lipY } from '../src/lab/cone-contact.js'
+import { defaults, limit, step } from '../src/lab/rod.js'
+import { sides } from '../src/lab/surface.js'
+
+test('the tilted cone and lab agree on the vertical axis at every height',()=>{
+  const m = new ServingModel()
+  for (const roll of [-.32,0,.32]) {
+    const source = new Vector2(.23,-.41)
+    m.move(source,roll)
+    m.advance(step)
+    for (const y of [lipY,2.5,4]) {
+      const axis = m.up.clone().multiplyScalar((y-lipY)*coneScale/m.up.y).sub(m.plate)
+      const shown = new Vector2(axis.x,axis.z).divideScalar(coneScale)
+      assert.ok(shown.distanceTo(localLanding(source,roll,y,new Vector2()))<1e-8)
+    }
+    m.press()
+    m.advance(.2)
+    assert.equal(m.height,0)
+    for (const {p} of m.active.nodes) {
+      assert.ok(Math.abs(p.x*m.up.y-p.y*m.up.x)<.05)
+    }
+    m.clear()
+  }
+})
+
+test('the fluted shell reaches above the frame without moving off the world source',()=>{
+  const camera = new PerspectiveCamera(37,390/755,.1,250)
+  const contact = new Vector2()
+  for (const roll of [-.22,0,.22]) {
+    const cream = createPhysicalCream()
+    const source = new Vector2(-roll,.24)
+    camera.rotation.set(-1.1,0,0)
+    camera.position.set(0,0,workingDistance).applyQuaternion(camera.quaternion)
+    const frame = frameDispenser(camera,source,0,0,contact,0,roll)
+    camera.updateMatrixWorld()
+    cream.step(contact,.06,true,frame)
+    const [base,fused] = cream.mesh.children
+    assert.ok(fused.visible && !base.visible)
+    const points = base.geometry.attributes.position
+    for (const i of [0,sides]) {
+      const center = new Vector3()
+      for (let j=i;j<i+sides;j++) {
+        const v = new Vector3().fromBufferAttribute(points,j).divideScalar(coneScale).add(cream.mesh.position)
+        v.y -= gripY
+        v.applyAxisAngle(new Vector3(0,0,1),roll)
+        v.y += gripY
+        center.add(v)
+        if (i===0) assert.ok(v.project(camera).y>1)
+      }
+      center.divideScalar(sides)
+      assert.ok(Math.abs(center.x-source.x)<1e-5 && Math.abs(center.z-source.y)<1e-5)
+    }
+    cream.pause()
+    for (let i=0;i<50 && cream.moving;i++) cream.settle(.05,0)
+    assert.ok(!cream.moving && !cream.pouring && cream.height<lipY)
+    assert.equal(base.geometry.userData.openRings.length,0)
+    cream.dispose()
+  }
+})
+
+test('a circular pour raises the working height and pauses without metering more cream',()=>{
+  const m = new ServingModel()
+  const gap = m.nozzle, point = new Vector2()
+  let focus = 0
+  for (let i=0;i<180;i++) {
+    m.move(point.set(.52*Math.cos(i*.14),.52*Math.sin(i*.14)),0)
+    if (!i) m.press()
+    m.advance(1/30)
+    focus = Math.max(focus,m.contactY ?? 0)
+  }
+  assert.ok(focus>lipY+.5 && m.nozzle>gap+1 && m.height>lipY+1)
+  assert.ok(Math.abs(m.volume-6*defaults.flow)<1e-7)
+  const volume = m.volume
+  m.release()
+  m.advance(3)
+  assert.equal(m.contactY,null)
+  assert.equal(m.volume,volume)
+  assert.ok(m.height>lipY && !m.moving)
+  m.press()
+  m.advance(.25)
+  assert.ok(m.volume>volume && m.strands.length>=2)
+})
+
+test('a miss does not lift the frame, use up the quota or block the next pour',()=>{
+  const m = new ServingModel(), initial = m.nozzle
+  m.move(new Vector2(-2.2,.2),.14)
+  m.press()
+  m.advance(15)
+  assert.ok(m.active && !m.full && m.discardedVolume>0)
+  assert.equal(m.height,0)
+  assert.equal(m.contactY,null)
+  assert.equal(m.nozzle,initial)
+  m.release()
+  m.advance(2)
+  assert.equal(m.strands.length,0)
+  m.move(new Vector2(),0)
+  m.press()
+  m.advance(1.5)
+  assert.ok(m.height>0 && m.active)
+  assert.ok(m.active.nodes.length<limit)
+})
+
+test('sweeping a tall cone aside tears the suspended bridge above the rim',()=>{
+  const m = new ServingModel(), point = new Vector2()
+  m.press()
+  for (let i=0;i<120;i++) {
+    m.move(point.set(.52*Math.cos(i*.14),.52*Math.sin(i*.14)),0)
+    m.advance(1/30)
+  }
+  assert.equal(m.strands.length,1)
+  for (let i=1;i<=20 && m.strands.length===1;i++) {
+    m.move(point.set(0,Math.min(6.4,i*.4)),0)
+    m.advance(1/30)
+  }
+  assert.equal(m.strands.length,2)
+  const deposit = m.strands[0]
+  assert.ok(deposit.nodes.some(n=>n.contact))
+  assert.ok(deposit.nodes.at(-1).p.y>0 && m.active.nodes[0].p.y>0)
+})
+
+test('adaptive feed keeps stationary folds and does not meter while released',()=>{
+  const original=new ServingModel(), adaptive=new ServingModel('adaptive')
+  for (const model of [original,adaptive]) {
+    model.press()
+    model.advance(1.2)
+    model.release()
+    model.advance(.4)
+  }
+  assert.equal(adaptive.volume,original.volume)
+  assert.equal(adaptive.height,original.height)
+  assert.deepEqual(adaptive.strands[0].nodes.map(n=>n.p),original.strands[0].nodes.map(n=>n.p))
+  const volume=adaptive.volume
+  adaptive.move(new Vector2(.6,.3),0)
+  adaptive.advance(.4)
+  assert.equal(adaptive.volume,volume)
+  adaptive.press()
+  adaptive.advance(step)
+  assert.equal(adaptive.settings.flow,14)
+})
+
+test('adaptive flow follows travel speed across update rates without thinning through a reversal',()=>{
+  for (const hz of [30,60,120]) {
+    const model=new ServingModel('adaptive')
+    model.press()
+    const point=new Vector2()
+    const flows=[]
+    let x=0
+    for (const speed of [4,-4,8]) {
+      for (let i=0;i<hz;i++) {
+        x+=speed/hz
+        model.move(point.set(x/coneScale,0),0)
+        model.advance(1/hz)
+        assert.ok(model.settings.flow>=8.5 && model.settings.flow<=14)
+        if (speed===-4) assert.ok(Math.abs(model.settings.flow-9)<.1)
+      }
+      flows.push(model.settings.flow)
+    }
+    assert.ok(Math.abs(flows[0]-9)<.1 && Math.abs(flows[2]-13)<.1)
+  }
+  const low=new ServingModel('low')
+  low.press()
+  low.advance(.5)
+  assert.ok(Math.abs(low.volume-5)<1e-8)
+})

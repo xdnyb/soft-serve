@@ -72,9 +72,9 @@ test('manual frames stay distinct and a capped log keeps its calibration prefix'
   assert.equal(result.counts.M,0)
 })
 
-test('a phase capture selects the experimental controller and permits baseline comparison',()=>{
+for (const algorithm of ['phase','steady','natural','smooth']) test(algorithm+' capture selects its controller and permits baseline comparison',()=>{
   const log=createRecording(0)
-  log.mark('phase',0)
+  log.mark(algorithm,0)
   log.orient(0,{alpha:0,beta:90,gamma:0})
   for(let i=1;i<=180;i++) {
     const x=i<60 ? 0 : Math.cos(i*.1), z=i<60 ? 0 : Math.sin(i*.1)
@@ -83,8 +83,12 @@ test('a phase capture selects the experimental controller and permits baseline c
   }
   const text=log.exportText(3000)
   const auto=replay(text)
-  assert.equal(auto.algorithm,'phase')
-  assert.deepEqual(auto.frames,replay(text,'phase').frames)
+  assert.equal(auto.algorithm,algorithm)
+  assert.deepEqual(auto.frames,replay(text,algorithm).frames)
+  if (algorithm==='natural' || algorithm==='steady') {
+    const baseline=replay(text,algorithm==='natural' ? 'steady' : 'phase')
+    assert.ok(auto.frames.some((f,i)=>Math.abs(f.replayX-baseline.frames[i].replayX)>.01))
+  }
   const old=replay(text,'free')
   assert.ok(auto.frames.some((f,i)=>Math.abs(f.replayX-old.frames[i].replayX)>.2))
 })

@@ -5,3 +5,4 @@ dist/
 # Local motion captures and replay exports
 soft-serve-v*.txt
 *.csv
+.motion-local/

@@ -4,14 +4,14 @@ import { Vector3 } from 'three'
 import { orientation } from '../src/motion.js'
 import { createFreeTracker } from '../src/free.js'
 
-function simulated(raw = false) {
-  const track = createFreeTracker()
+function simulated(raw = false, options, preview=false) {
+  const track = createFreeTracker(options)
   let time = 0
   function step(x=0,z=0,beta=90,alpha=0,dt=16,gamma=0) {
     const pose = orientation({alpha,beta,gamma})
     const acceleration = new Vector3(x,-z,raw ? 9.81 : 0).applyQuaternion(pose.clone().invert())
     return track(raw ? {accelerationIncludingGravity: acceleration} : {acceleration},
-      time+=dt,pose)?.clone()
+      time+=dt,pose,preview)?.clone()
   }
   for (let i=0;i<40;i++) step()
   assert.equal(track.mode,'静止')
@@ -134,5 +134,30 @@ test('a second reach with delayed heading survives braking after a short centre 
       if(i>18) assert.ok(sign*p.x>.1)
     }
     for(let i=0;i<60;i++) assert.ok(sign*step(0,0,90,sign*6).x>.2)
+  }
+})
+
+test('natural preview retains a circle through pitching with either acceleration source',()=>{
+  for (const raw of [false,true]) {
+    const preview=simulated(raw,{natural:true},true)
+    const fixed=simulated(raw,{natural:true})
+    for (let i=0;i<260;i++) {
+      const x=.8*Math.cos(i*.08), z=.8*Math.sin(i*.08)
+      const p=preview.step(x,z,55+35*Math.cos(i*.04))
+      assert.ok(p.distanceTo(fixed.step(x,z))<1e-7)
+    }
+    assert.ok(preview.track.circling)
+  }
+})
+
+test('natural preview rejects weak motion while only changing view, even after a reset',()=>{
+  const {step,track}=simulated(false,{natural:true},true)
+  step(1,0)
+  assert.equal(step(0,0,90,0,500),undefined)
+  for (let i=0;i<60;i++) step()
+  for (let i=0;i<=80;i++) {
+    const p=step(i>5 ? .18 : 0,0,90-i)
+    assert.equal(track.mode,'静止')
+    assert.ok(p.length()<1e-7)
   }
 })

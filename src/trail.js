@@ -4,8 +4,8 @@ export function createTrail() {
   const path = panel.querySelector('path')
   const dot = panel.querySelector('.dot')
   const history = []
-  function reset(active, debug) {
-    panel.hidden = !active || !debug
+  function reset(active) {
+    panel.hidden = !active
     document.querySelector('h1').hidden = active
     history.length = 0
     path.setAttribute('d','')

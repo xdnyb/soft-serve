@@ -1,4 +1,4 @@
-import { createFreeTracker } from '../src/free.js'
+import { createFreeTracker, trackingOptions } from '../src/free.js'
 import { PerspectiveCamera, Vector2 } from 'three'
 import { createGestureTracker, createOrbitFilter, advanceGesture } from '../src/gesture.js'
 import { servingOffset, localLanding, gripRoll, pourLevel } from '../src/dispenser.js'
@@ -36,20 +36,23 @@ function parse(text) {
 // original preview flag (whether any cream had landed) as an external input.
 export function replay(text, algorithm) {
   const {duration,skipped,start,counts,rows} = parse(text)
-  algorithm ??= rows.find(row=>row.type==='E' && ['phase','free'].includes(row.event))?.event ?? 'classic'
-  const phase = algorithm==='phase'
-  const free = phase || algorithm==='free'
+  algorithm ??= rows.find(row=>row.type==='E' && trackingOptions(row.event).free)?.event ?? 'classic'
+  const options = trackingOptions(algorithm)
+  const {phase,free} = options
   const view = createWindowTracker(()=>{})
   const camera = new PerspectiveCamera()
   const orbit = createOrbitFilter()
   const point = new Vector2(), display = new Vector2(), result = new Vector2()
-  const tracker = ()=>free ? createFreeTracker({phase}) : createGestureTracker({frameFiltered:true})
+  const tracker = ()=>free ? createFreeTracker(options) : createGestureTracker({frameFiltered:true})
+  let pressedAt
   let track = tracker(), ready = false, last, maxTargetError = 0, maxShownError = 0
   const frames = [], events = []
   for (const row of rows) {
     const time = start+row.ms
     if (row.type==='E') {
       events.push(row)
+      if (row.event==='down') pressedAt = row.ms
+      if (row.event==='up') pressedAt = undefined
       if (row.event==='reset') {
         view.calibrate()
         track = tracker()
@@ -85,12 +88,15 @@ export function replay(text, algorithm) {
       if (row.manual) display.copy(point)
       else advanceGesture(display,target,dt,20)
       servingOffset(display,row.manual ? 0 : free ? track.yaw : view.yaw,result,phase)
+      const sourceX = result.x
+      const pourMs = row.held && pressedAt!==undefined ? row.ms-pressedAt : dt
+      if (row.held) pressedAt = row.ms
       const height = frames.at(-1)?.height ?? 0
       const roll = free && ready && !row.manual ? gripRoll(track.roll,height) : 0
       localLanding(result,roll,pourLevel(height),result)
       const error = Math.hypot(result.x-row.shownX,result.y-row.shownZ)
       maxShownError = Math.max(maxShownError,error)
-      frames.push({...row,roll,replayX:result.x,replayZ:result.y,error})
+      frames.push({...row,roll,sourceX,pourMs,replayX:result.x,replayZ:result.y,error})
     }
   }
   return {algorithm,duration,skipped,counts,events,frames,maxTargetError,maxShownError}
