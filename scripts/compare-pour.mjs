@@ -42,8 +42,8 @@ function synthetic(mode,stroke,byVolume) {
   return measure(model)
 }
 
-export function replayPour(frames,mode) {
-  const model=new ServingModel(mode)
+export function replayPour(frames,mode,options) {
+  const model=new ServingModel(mode,options)
   let maxHeightError=0
   for (const f of frames) {
     model.move({x:f.sourceX,y:f.replayZ},f.roll)
@@ -70,13 +70,14 @@ if (import.meta.main) {
     const text=readFileSync(path,'utf8')
     const capture=replay(text)
     if (capture.skipped || !capture.frames.some(f=>f.held)) throw Error('需要完整的带料轨迹')
+    const options={shortStart:capture.events.some(e=>e.event==='short-start')}
     if (capture.events.some(e=>e.event==='cream-physical')) {
       const mode=capture.events.find(e=>e.event.startsWith('flow-'))?.event.slice(5) ?? 'original'
-      console.log('记录',i+1,'原始配方最大高度误差',replayPour(capture.frames,mode).maxHeightError)
+      console.log('记录',i+1,'原始配方最大高度误差',replayPour(capture.frames,mode,options).maxHeightError)
     }
     const {frames}=replay(text,'smooth')
     for (const mode of modes) {
-      const {maxHeightError,...result}=replayPour(frames,mode)
+      const {maxHeightError,...result}=replayPour(frames,mode,options)
       rows.push({记录:i+1,mode,...result})
     }
   }

@@ -8,17 +8,25 @@ import { liveShell } from './lab/live-shell.js'
 // Only simulate the last few cm below the hidden outlet. The rest of
 // the visible column is an extension of the same fluted cross section.
 const clearance = 2.8
+const emptyClearance = 1.6
 const fadeEnd = coneRadius+2.5*radius
 
 export class ServingModel extends CreamLab {
-  constructor(flowMode='original') {
+  constructor(flowMode='original',{shortStart=true}={}) {
     super('cone')
     this.flowMode = flowMode
-    this.travelSpeed = 0
     if (flowMode==='low') this.settings.flow = 10
-    this.settings.gap = this.nozzle = clearance
-    this.outlet.y = clearance
+    this.initialGap = shortStart ? emptyClearance : clearance
+    this.settings.gap = this.nozzle = this.outlet.y = this.initialGap
     this.rim = new Vector2()
+  }
+
+  clear() {
+    // CreamLab also calls clear() before the serving recipe is set.
+    if (this.initialGap !== undefined) this.settings.gap = this.initialGap
+    super.clear()
+    this.caught = false
+    this.travelSpeed = 0
     this.height = 0
     this.contactY = null
   }
@@ -66,6 +74,9 @@ export class ServingModel extends CreamLab {
     for (const strand of this.strands) {
       const feeding = strand===this.active || strand===this.pending
       for (const n of strand.nodes) {
+        // A miss or a pause shouldn't count as the first catch. Once
+        // supported, even a released drop ends the empty-cone approach.
+        if (n.contact) this.caught = true
         const {p} = n
         if (n.inBore || n.overhang>=1) continue
         // Only sections that have met a support can raise the outlet.
@@ -83,7 +94,7 @@ export class ServingModel extends CreamLab {
     this.contactY = this.active && Number.isFinite(near) ? lipY+(near-radius)/coneScale : null
     // Leave clearance above nearby folds, with a little room to return
     // over a higher shelf. Limit vertical speed to avoid lifting the pile.
-    if (this.active) {
+    if (this.active && (this.caught || this.initialGap===clearance)) {
       const gap = clearance+Math.max(0,near,high-1)
       const change = gap-this.settings.gap
       if (Math.abs(change)>.1) this.settings.gap += MathUtils.clamp(change,-1.6*step,2.5*step)

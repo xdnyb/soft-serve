@@ -7,6 +7,23 @@ import { createGestureTracker, createOrbitFilter, advanceGesture } from '../src/
 import { orientation } from '../src/motion.js'
 
 const zero = new Vector2()
+test('trace visibility is recorded independently of motion and pouring',()=>{
+  function capture(visibility) {
+    const log=createRecording(0)
+    log.mark('light',0)
+    log.mark(visibility,0)
+    log.mark('down',20)
+    log.frame(36,false,true,true,zero,zero,0,0,zero,1.5)
+    log.mark('up',40)
+    return replay(log.exportText(50))
+  }
+  const on=capture('trace-on'), off=capture('trace-off')
+  assert.equal(on.events[1].event,'trace-on')
+  assert.equal(off.events[1].event,'trace-off')
+  assert.equal(off.algorithm,'light')
+  assert.deepEqual(on.frames,off.frames)
+})
+
 test('v2 keeps distinct sensor clocks, both acceleration sources and full precision even in bursts',()=>{
   const log=createRecording(500)
   const event={timeStamp:514, interval:16.67,acceleration:{x:0,y:1,z:-.23045678},
@@ -72,7 +89,7 @@ test('manual frames stay distinct and a capped log keeps its calibration prefix'
   assert.equal(result.counts.M,0)
 })
 
-for (const algorithm of ['phase','steady','natural','smooth']) test(algorithm+' capture selects its controller and permits baseline comparison',()=>{
+for (const algorithm of ['phase','steady','natural','smooth','light','size']) test(algorithm+' capture selects its controller and permits baseline comparison',()=>{
   const log=createRecording(0)
   log.mark(algorithm,0)
   log.orient(0,{alpha:0,beta:90,gamma:0})
@@ -85,8 +102,9 @@ for (const algorithm of ['phase','steady','natural','smooth']) test(algorithm+' 
   const auto=replay(text)
   assert.equal(auto.algorithm,algorithm)
   assert.deepEqual(auto.frames,replay(text,algorithm).frames)
-  if (algorithm==='natural' || algorithm==='steady') {
-    const baseline=replay(text,algorithm==='natural' ? 'steady' : 'phase')
+  const previous={size:'light',light:'smooth',natural:'steady',steady:'phase'}[algorithm]
+  if (previous) {
+    const baseline=replay(text,previous)
     assert.ok(auto.frames.some((f,i)=>Math.abs(f.replayX-baseline.frames[i].replayX)>.01))
   }
   const old=replay(text,'free')

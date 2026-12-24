@@ -80,17 +80,19 @@ function lateralReach(position,velocity) {
 
 // The phone and offline replay must interpret the same recording tag.
 export function trackingOptions(algorithm) {
-  const smoothTurns = algorithm==='smooth'
+  const sizeControl = algorithm==='size'
+  const lightStart = sizeControl || algorithm==='light'
+  const smoothTurns = lightStart || algorithm==='smooth'
   const natural = smoothTurns || algorithm==='natural'
   const steady = natural || algorithm==='steady'
   const phase = steady || algorithm==='phase'
-  return {smoothTurns,natural,steady,phase,free:phase || algorithm==='free'}
+  return {sizeControl,lightStart,smoothTurns,natural,steady,phase,free:phase || algorithm==='free'}
 }
 
 // Rotate acceleration into the initial horizontal plane. The phone's right
 // edge remains horizontal through a pitch to face-up, unlike its normal.
-export function createFreeTracker({smoothTurns = false, natural = smoothTurns, steady = natural, phase = steady} = {}) {
-  const response = phase ? createPhaseResponse(steady,natural,smoothTurns) : null
+export function createFreeTracker({sizeControl = false, lightStart = sizeControl, smoothTurns = lightStart, natural = smoothTurns, steady = natural, phase = steady} = {}) {
+  const response = phase ? createPhaseResponse(steady,natural,smoothTurns,lightStart,sizeControl) : null
   const right = new Vector3(), toward = new Vector3(), edge = new Vector3()
   const normal = new Vector3(), anchor = new Vector3(), world = new Vector3()
   const drift = new Vector2(), bias = new Vector2(), input = new Vector2(), filtered = new Vector2()

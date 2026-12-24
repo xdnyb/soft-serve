@@ -11,6 +11,8 @@ import { createPhysicalCream } from './physical-cream.js'
 export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
   const start = document.querySelector('#trial')
   const trail = createTrail()
+  const traceToggle = document.querySelector('#trace-toggle')
+  let showTrace
   const copy = document.querySelector('#copy')
   const download = document.querySelector('#download')
   const summary = document.querySelector('#summary')
@@ -99,7 +101,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     view.calibrate()
     if (!finished) {
       recording?.mark('reset',performance.now())
-      trail.reset(true)
+      trail.reset(true,showTrace)
     }
     if (!finished && !manual) {
       release()
@@ -238,8 +240,8 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     ready = false
     if (recording) {
       report = recording.exportText(performance.now())
-      const label = manual ? '手动模拟' : selected.textContent+' · '+recording.samples+' 个采样'
-      summary.textContent = '轨迹 v2 · '+label+(recording.skipped ? ' · 超限截断' : '')
+      const label = manual ? '手动模拟' : selected.textContent+' · '+recording.samples+' 点'
+      summary.textContent = '轨迹 v2 · '+(showTrace ? '有图' : '无图')+' · '+label+(recording.skipped ? ' · 超限截断' : '')
       download.download = 'soft-serve-v2-'+Date.now()+'.txt'
       download.href = URL.createObjectURL(new Blob([report],{type:'text/plain;charset=utf-8'}))
       download.hidden = false
@@ -304,9 +306,14 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     const started = performance.now()
     recording = createRecording(started)
     recording.mark(physical ? 'cream-physical' : 'cream-classic',started)
-    if (physical) recording.mark('flow-'+flowMode,started)
+    if (physical) {
+      recording.mark('flow-'+flowMode,started)
+      recording.mark('short-start',started)
+    }
     if (options.free) recording.mark(selected.dataset.algorithm,started)
-    trail.reset(true)
+    showTrace = traceToggle.checked
+    recording.mark(showTrace ? 'trace-on' : 'trace-off',started)
+    trail.reset(true,showTrace)
     contact.set(0,0)
     manual = ready = finished = false
     useView = true

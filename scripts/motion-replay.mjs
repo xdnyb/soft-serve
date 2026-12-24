@@ -34,7 +34,7 @@ function parse(text) {
 
 // Replay the controller on the recorded sensor and render clocks. Keep the
 // original preview flag (whether any cream had landed) as an external input.
-export function replay(text, algorithm) {
+export function replay(text, algorithm, createProbe) {
   const {duration,skipped,start,counts,rows} = parse(text)
   algorithm ??= rows.find(row=>row.type==='E' && trackingOptions(row.event).free)?.event ?? 'classic'
   const options = trackingOptions(algorithm)
@@ -43,6 +43,8 @@ export function replay(text, algorithm) {
   const camera = new PerspectiveCamera()
   const orbit = createOrbitFilter()
   const point = new Vector2(), display = new Vector2(), result = new Vector2()
+  // Optional offline experiment before the normal display speed limit.
+  let probe = createProbe?.()
   const tracker = ()=>free ? createFreeTracker(options) : createGestureTracker({frameFiltered:true})
   let pressedAt
   let track = tracker(), ready = false, last, maxTargetError = 0, maxShownError = 0
@@ -56,6 +58,7 @@ export function replay(text, algorithm) {
       if (row.event==='reset') {
         view.calibrate()
         track = tracker()
+        probe = createProbe?.()
         ready = false
         display.set(0,0)
         point.set(0,0)
@@ -74,6 +77,7 @@ export function replay(text, algorithm) {
         point.copy(reading)
         maxTargetError = Math.max(maxTargetError,Math.hypot(point.x-row.targetX,point.y-row.targetZ))
       } else if (ready && track.mode==='校准' && view.pose) {
+        probe = createProbe?.()
         ready = false
         display.set(0,0)
         point.set(0,0)
@@ -86,7 +90,7 @@ export function replay(text, algorithm) {
       if (row.manual) point.set(row.targetX,row.targetZ)
       const target = free ? point : orbit(point,dt,circling)
       if (row.manual) display.copy(point)
-      else advanceGesture(display,target,dt,20)
+      else advanceGesture(display,probe && ready ? probe(target,dt) : target,dt,20)
       servingOffset(display,row.manual ? 0 : free ? track.yaw : view.yaw,result,phase)
       const sourceX = result.x
       const pourMs = row.held && pressedAt!==undefined ? row.ms-pressedAt : dt

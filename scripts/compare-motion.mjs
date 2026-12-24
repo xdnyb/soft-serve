@@ -46,14 +46,14 @@ export function summarize(frames, {start,end}={}) {
   return {n,fast,cw,ccw,radius:radius/n,spread}
 }
 
-function compare(path) {
+function compare(path,from,to,label) {
   const cases=JSON.parse(readFileSync(path,'utf8'))
   const rows=[]
   for (const [name,sample] of Object.entries(cases)) {
     try {
       const text=readFileSync(resolve(dirname(path),sample.file),'utf8')
       const run=algorithm=>summarize(replay(text,algorithm).frames,sample)
-      const a=run('natural'), b=run('smooth')
+      const a=run(from), b=run(to)
       const pair=(key,digits=0)=>a[key].toFixed(digits)+' → '+b[key].toFixed(digits)
       rows.push({样本:name,帧数:a.n,高速帧:pair('fast'),宽窄比:pair('spread',2),
         平均半径:pair('radius',2),顺时针度数:pair('cw'),逆时针度数:pair('ccw')})
@@ -61,13 +61,17 @@ function compare(path) {
       throw Error(name+' · '+error.message)
     }
   }
-  console.log('自然跟手 → 柔和换向')
+  console.log(label)
   console.table(rows)
 }
 
 if (import.meta.main) {
   try {
-    compare(process.argv[2] ?? '.motion-local/cases.json')
+    const args=process.argv.slice(2)
+    const path=args.find(arg=>!arg.startsWith('--')) ?? '.motion-local/cases.json'
+    if (args.includes('--size')) compare(path,'light','size','轻起步 → 大小圈')
+    else if (args.includes('--light')) compare(path,'smooth','light','柔和换向 → 轻起步')
+    else compare(path,'natural','smooth','自然跟手 → 柔和换向')
   } catch (error) {
     console.error(error.message)
     process.exitCode=1

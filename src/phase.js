@@ -62,17 +62,17 @@ function createTurnFilter(smoothTurns) {
     }
     return result.set(Math.cos(phase)*radius,Math.sin(phase)*radius)
   }
-  return {reset,update,get turning(){return turning}}
+  return {reset,update,get turning(){return turning},get rate(){return Math.abs(speed)}}
 }
 
 // For uniform circular motion a = -ω² p, so the relative landing (-p) points
 // along acceleration. Apply the same filters to X and Z. No prescribed
 // circle, frequency, winding direction or future sample is needed.
-export function createPhaseResponse(steady=false,natural=false,smoothTurns=false) {
+export function createPhaseResponse(steady=false,natural=false,smoothTurns=false,lightStart=false,sizeControl=false) {
   const turn = steady ? createTurnFilter(smoothTurns) : null
   const baseline = new Vector2(), smooth = new Vector2(), output = new Vector2()
   const goal = new Vector2(), arcPoint = new Vector2()
-  let variation, sustained
+  let variation, sustained, turnAge, radiusScale
   let xx, zz, xz, weight, recentOrbit, orbitTime
   let quiet, armed, direction, velocity, age, held, mix, braking, tracking
   function reset() {
@@ -81,7 +81,8 @@ export function createPhaseResponse(steady=false,natural=false,smoothTurns=false
     smooth.set(0,0)
     output.set(0,0)
     arcPoint.set(0,0)
-    sustained = variation = 0
+    sustained = variation = turnAge = 0
+    radiusScale = 1
     xx = zz = xz = weight = recentOrbit = orbitTime = 0
     quiet = direction = velocity = age = held = mix = 0
     armed = braking = tracking = false
@@ -165,6 +166,8 @@ export function createPhaseResponse(steady=false,natural=false,smoothTurns=false
     // integrator's position when the hand is already at rest.
     if (!active && !reach && !mix) {
       turn?.reset()
+      turnAge = 0
+      radiusScale = 1
       return output
     }
     const gain = .80/Math.sqrt(.18+energy)
@@ -187,9 +190,30 @@ export function createPhaseResponse(steady=false,natural=false,smoothTurns=false
     const pause = MathUtils.smoothstep(recentOrbit,.31,.47)
       * (1-MathUtils.smoothstep(smooth.length(),.16,.40)) * (1-mix) * (1-reach)
     const settling = startup*MathUtils.smoothstep(energy,.025,.1)*MathUtils.smoothstep(spread,.12,.4)
-    const tau = Math.max((natural ? .22 : .18)*pause,.06*settling)
     const confidence = active && reach<.1 && mix<.1 ? handoff*weight : 0
     const targetPoint = turn ? turn.update(goal,dt,confidence) : goal
+    if (sizeControl && turn) {
+      // Compare the gain for r = |a| / ω² with the existing acceleration
+      // gain. Map 5 cm of hand radius to ~0.65 scene units, compensating
+      // for the two ~50 ms acceleration filters. Only trim, never expand.
+      // Scale the existing path so ellipses and the winding survive.
+      let scale = 1
+      if (turn.turning && turn.rate>2 && confidence>.25) {
+        const omega2 = turn.rate**2
+        const radiusGain = 13*(1/omega2 + .05**2)
+        // Weak motion near the orbit threshold can give a noisy rate.
+        // The original gain already separates small slow circles well.
+        const reliable = MathUtils.smoothstep(energy,.065,.12)
+        scale = MathUtils.lerp(1,MathUtils.clamp(radiusGain/gain,.45,1),reliable)
+      }
+      radiusScale += (scale-radiusScale)*blend(dt,.14)
+      targetPoint.multiplyScalar(radiusScale)
+    }
+    // The turn filter already smooths angle and radius. Ease out the
+    // extra startup lag only on a confirmed arc. Keep braking independent.
+    turnAge = lightStart && turn?.turning ? turnAge+dt : 0
+    const startLag = .06-.03*MathUtils.smoothstep(turnAge,0,.10)
+    const tau = Math.max((natural ? .22 : .18)*pause,startLag*settling)
     return tau > 0 ? output.lerp(targetPoint,blend(dt,tau)) : output.copy(targetPoint)
   }
   return {reset,update,get circling(){return turn?.turning ?? false}}

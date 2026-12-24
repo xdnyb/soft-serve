@@ -3,8 +3,8 @@ import { replay } from './motion-replay.mjs'
 
 try {
   const [, ,path,...options] = process.argv
-  if (!path) throw Error('用法 npm run replay -- 轨迹.txt [--csv] [--smooth | --natural | --steady | --phase | --free | --classic]')
-  const algorithm = options.find(o=>['--smooth','--natural','--steady','--phase','--free','--classic'].includes(o))?.slice(2)
+  if (!path) throw Error('用法 npm run replay -- 轨迹.txt [--csv] [--size | --light | --smooth | --natural | --steady | --phase | --free | --classic]')
+  const algorithm = options.find(o=>['--size','--light','--smooth','--natural','--steady','--phase','--free','--classic'].includes(o))?.slice(2)
   const {frames,events,...stats} = replay(readFileSync(path,'utf8'),algorithm)
   if (stats.skipped) console.error('记录已超限，仅回放保留的开头部分')
   if (options.includes('--csv')) {

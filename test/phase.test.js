@@ -1,13 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector2, Vector3 } from 'three'
-import { createFreeTracker } from '../src/free.js'
+import { createFreeTracker, trackingOptions } from '../src/free.js'
 import { orientation } from '../src/motion.js'
 import { advanceGesture } from '../src/gesture.js'
 import { servingOffset } from '../src/dispenser.js'
 
-function simulate(phase=true, hz=60, steady=false, natural=false, smoothTurns=false) {
-  const track = createFreeTracker({phase,steady,natural,smoothTurns})
+function simulate(phase=true, hz=60, steady=false, natural=false) {
+  return simulateTracker({phase,steady,natural},hz)
+}
+
+function simulateTracker(options,hz) {
+  const {phase}=options
+  const track = createFreeTracker(options)
   const display = new Vector2(), dt = 1000/hz
   const pose = orientation({alpha:0,beta:75,gamma:0})
   const inverse = pose.clone().invert()
@@ -63,9 +68,9 @@ test('the relative landing keeps winding and reduces steady orbit angle error',(
   }
 })
 
-for (const mode of ['steady','natural','smooth']) test(mode+' suppresses a brief backtrack but follows a sustained reversal',()=>{
+for (const mode of ['steady','natural','smooth','light','size']) test(mode+' suppresses a brief backtrack but follows a sustained reversal',()=>{
   for (const hz of [30,60,120]) for (const sign of [-1,1]) {
-    const step = simulate(true,hz,true,mode!=='steady',mode==='smooth')
+    const step = simulateTracker(trackingOptions(mode),hz)
     let p, back=0, reverse=0
     for (let i=0;i<5*hz;i++) {
       const t=i/hz
@@ -80,7 +85,7 @@ for (const mode of ['steady','natural','smooth']) test(mode+' suppresses a brief
       const lastTarget=step.target
       const angle=4.5*(5-i/hz)
       const q=step(Math.cos(angle),sign*Math.sin(angle))
-      if (mode==='smooth') assert.ok(step.target.distanceTo(lastTarget)*hz<12)
+      if (mode==='smooth'||mode==='light'||mode==='size') assert.ok(step.target.distanceTo(lastTarget)*hz<12)
       reverse-=sign*Math.atan2(p.cross(q),p.dot(q))
       p=q
     }
@@ -93,8 +98,8 @@ for (const mode of ['steady','natural','smooth']) test(mode+' suppresses a brief
   }
 })
 
-for (const mode of ['steady','natural','smooth']) test(mode+' leaves straight strokes through the centre unchanged',()=>{
-  const original=simulate(), steady=simulate(true,60,true,mode!=='steady',mode==='smooth')
+for (const mode of ['steady','natural','smooth','light','size']) test(mode+' leaves straight strokes through the centre unchanged',()=>{
+  const original=simulate(), steady=simulateTracker(trackingOptions(mode),60)
   for (const [x,z] of [[1,0],[0,1],[1,-1]]) {
     for (let i=0;i<240;i++) {
       const a=i<180 ? Math.sin(i*.09) : 0
@@ -204,4 +209,68 @@ test('natural responds to a deliberate change in orbit size',()=>{
     radii.push(total/60)
   }
   assert.ok(radii[1]>1.2*Math.max(radii[0],radii[2]),JSON.stringify(radii))
+})
+
+// N10/N11. Feed the second derivative of a known hand path. Start at
+// rest, draw a 5 cm circle, then shrink over half a turn. Speeding up
+// by sqrt(2) on a half-radius circle leaves |acceleration| unchanged.
+function orbitSize(period,hz,sign,endRadius,endRate) {
+  const step=simulateTracker(trackingOptions('size'),hz)
+  const smooth=u=>u<=0 ? 0 : u>=1 ? 1 : u**3*(10-15*u+6*u*u)
+  function hand(t) {
+    const u=(t/period-2)*2
+    const radius=smooth(t/period)*(.05+(endRadius-.05)*smooth(u))
+    // Integral of smooth(u) keeps angular speed continuous.
+    const ramp=u<=0 ? 0 : u>=1 ? u-.5 : u**4*(2.5-3*u+u*u)
+    const angle=sign*2*Math.PI*(t/period+(endRate-1)*ramp/2)
+    return new Vector2(Math.cos(angle),Math.sin(angle)).multiplyScalar(radius)
+  }
+  const radii=[]
+  for(let i=0;i<4.5*period*hz;i++){
+    const t=i/hz,h=.001
+    const a=hand(t+h).add(hand(t-h)).addScaledVector(hand(t),-2).divideScalar(h*h)
+    const p=step(a.x,a.y)
+    if(t>=3.5*period) radii.push(p.length())
+  }
+  return radii.reduce((sum,r)=>sum+r,0)/radii.length
+}
+
+test('size separates large and small arcs even at equal acceleration',()=>{
+  for(const hz of [30,60,120]) for(const sign of [-1,1]) for(const period of [1.15,1.65,2.2]){
+    const big=orbitSize(period,hz,sign,.05,1)
+    assert.ok(big>.38 && big<.8)
+    for(const rate of [1,Math.SQRT2]){
+      const small=orbitSize(period,hz,sign,.025,rate)
+      assert.ok(small>.35*big && small<.70*big,JSON.stringify({hz,sign,period,rate,big,small}))
+    }
+  }
+})
+
+test('size holds an off-centre stop and leaves the next straight translation intact',()=>{
+  const step=simulateTracker(trackingOptions('size'),60)
+  for(let i=0;i<180;i++) step(.6*Math.cos(i*.1),.6*Math.sin(i*.1))
+  for(let i=0;i<60;i++) step()
+  const stopped=step()
+  assert.ok(stopped.length()>.01)
+  for(let i=0;i<60;i++) assert.ok(step().distanceTo(stopped)<1e-7)
+  for(let i=0;i<90;i++) step(i<60 ? .6*Math.cos(Math.PI*i/60) : 0)
+  assert.ok(step().x<-.6)
+})
+
+test('light start only reduces lag on a confirmed early arc and converges to smooth',()=>{
+  for (const hz of [30,60,120]) for (const sign of [-1,1]) {
+    const previous=simulateTracker(trackingOptions('smooth'),hz)
+    const light=simulateTracker(trackingOptions('light'),hz)
+    let engaged=false, lead=0
+    for (let i=0;i<4*hz;i++) {
+      const angle=sign*4*i/hz
+      const x=Math.cos(angle), z=Math.sin(angle)
+      const a=previous(x,z), b=light(x,z)
+      assert.equal(light.turning(),previous.turning())
+      engaged ||= light.turning()
+      if (!engaged || i>3*hz) assert.ok(a.distanceTo(b)<1e-7)
+      if (engaged && i<1.5*hz) lead=Math.max(lead,sign*Math.atan2(a.cross(b),a.dot(b)))
+    }
+    assert.ok(lead>.03 && lead<.25,JSON.stringify({hz,sign,lead}))
+  }
 })

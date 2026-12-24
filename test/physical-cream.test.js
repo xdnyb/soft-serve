@@ -19,13 +19,45 @@ test('the tilted cone and lab agree on the vertical axis at every height',()=>{
       assert.ok(shown.distanceTo(localLanding(source,roll,y,new Vector2()))<1e-8)
     }
     m.press()
-    m.advance(.2)
+    // At this tilt the new, shorter approach can meet the rim by 125 ms.
+    m.advance(.1)
     assert.equal(m.height,0)
     for (const {p} of m.active.nodes) {
       assert.ok(Math.abs(p.x*m.up.y-p.y*m.up.x)<.05)
     }
+    m.advance(.1)
+    assert.equal(m.caught,roll===.32)
     m.clear()
   }
+})
+
+test('empty cone catches sooner without extra flow and only resets on clear',()=>{
+  const current=new ServingModel('adaptive')
+  const previous=new ServingModel('adaptive',{shortStart:false})
+  function firstCatch(model) {
+    let first
+    model.press()
+    const start=model.nozzle
+    for (let i=1;i<=120;i++) {
+      const before=model.nozzle
+      model.advance(step)
+      if (!model.caught) assert.equal(model.nozzle,start)
+      else first ??= i*step
+      assert.ok(model.nozzle-before<=2.5*step+1e-9)
+    }
+    return first
+  }
+  const now=firstCatch(current), before=firstCatch(previous)
+  assert.ok(now>.3 && before-now>.1)
+  assert.equal(current.volume,previous.volume)
+  assert.ok(current.nozzle>2.6)
+  current.release()
+  current.advance(.5)
+  current.press()
+  current.advance(step)
+  assert.ok(current.caught && current.nozzle>2.6)
+  current.clear()
+  assert.ok(!current.caught && current.nozzle===1.6 && current.height===0)
 })
 
 test('the fluted shell reaches above the frame without moving off the world source',()=>{
