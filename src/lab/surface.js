@@ -198,11 +198,22 @@ export function creamSurface() {
     } else if (finish) {
       const {offset:pull,pinch} = finish
       align(side.copy(pull).negate())
-      // Keep the mouth inside the bore until it has narrowed to a point.
+      // The hidden column narrows with the tip. Keep the long extension
+      // out of the spline filter or it will pull the shoulder up with it.
       const opening = 1-T.MathUtils.smoothstep(pinch,0,1)
-      ring(center.copy(tail).add(pull).addScaledVector(up,.08*opening),size*opening,0,true)
-      ring(center.copy(tail).addScaledVector(pull,.63),size*(1-.74*pinch))
-      ring(center.copy(tail).addScaledVector(pull,.3),size*(1-.5*pinch))
+      if (extension) {
+        ring(center.copy(model.outlet).addScaledVector(model.up,extension),size*opening,0,true)
+        start = count
+      }
+      ring(center.copy(tail).add(pull).addScaledVector(up,.08*opening),size*opening,0,!extension)
+      // Carry the last bend into the base before turning up into the pull.
+      const curve = finish.peak ? pinch*T.MathUtils.smoothstep(pull.y,.5,1.8) : 0
+      side.subVectors(tail,nodes.at(-2).p)
+      side.y = 0
+      ring(center.copy(tail).addScaledVector(pull,.63).addScaledVector(side,.38*curve),
+        size*(1-.74*pinch+.08*curve))
+      ring(center.copy(tail).addScaledVector(pull,.3).addScaledVector(side,.58*curve),
+        size*(1-.5*pinch+.14*curve))
     } else if (nodes.at(-1).tip) {
       align(side.copy(nodes.at(-1).tip.offset).negate())
       tornCap(nodes.at(-1),size,true)
@@ -281,8 +292,10 @@ export function creamSurface() {
     if (rings) {
       allocate(Math.ceil((rings+(extension ? 1 : 0))/64)*64)
       const attached = model.active ?? model.pending
-      for (const strand of strands) drawStrand(strand,strand===attached,model,
-        strand===model.active ? extension : 0)
+      for (const strand of strands) {
+        const closing = strand===model.strands.at(-1) && strand.finish?.peak && strand.finish.pinch<1
+        drawStrand(strand,strand===attached,model,strand===model.active || closing ? extension : 0)
+      }
       for (let i=0;i<count;i+=sides) {
         if (model.container==='cone') fitCone(positions,i,sides,plate)
         else fitPlate(i)

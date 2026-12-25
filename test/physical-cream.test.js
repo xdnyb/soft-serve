@@ -5,7 +5,7 @@ import { frameDispenser, gripY, localLanding, workingDistance } from '../src/dis
 import { createPhysicalCream, ServingModel } from '../src/physical-cream.js'
 import { coneScale, lipY } from '../src/lab/cone-contact.js'
 import { defaults, limit, step } from '../src/lab/rod.js'
-import { sides } from '../src/lab/surface.js'
+import { creamSurface, sides } from '../src/lab/surface.js'
 
 test('the tilted cone and lab agree on the vertical axis at every height',()=>{
   const m = new ServingModel()
@@ -116,6 +116,72 @@ test('a circular pour raises the working height and pauses without metering more
   m.press()
   m.advance(.25)
   assert.ok(m.volume>volume && m.strands.length>=2)
+})
+
+test('a resting fold draws into a long upward peak without metering more cream',()=>{
+  const m = new ServingModel('adaptive'), surface = creamSurface()
+  m.press()
+  m.advance(3)
+  const {active:s,volume} = m
+  m.release()
+  const f = s.finish
+  const opening = () => {
+    surface.update(m,{extension:f.pinch<1 ? 6 : 0})
+    const g = surface.mesh.geometry
+    assert.ok(g.drawRange.count<=g.index.count)
+    if (!g.userData.openRings.length) return 0
+    const p = g.attributes.position
+    return p.getX(0)-p.getX(sides/2)
+  }
+  m.advance(.08)
+  const wide = opening(), short = f.offset.y
+  m.advance(.14)
+  const thin = opening()
+  assert.ok(wide>thin && thin>0 && f.offset.y>short+.7)
+  m.advance(.12)
+  assert.equal(opening(),0)
+  const stretched = f.offset.y
+  m.advance(1.5)
+  assert.ok(f.done && f.offset.y>1.6 && f.offset.y<stretched)
+  assert.ok(Math.hypot(f.offset.x,f.offset.z)<f.offset.y*.5)
+  assert.equal(m.volume,volume)
+  assert.ok(!m.moving)
+})
+
+test('a tip hanging beyond the rim yields instead of holding an upright peak',()=>{
+  const m = new ServingModel('adaptive')
+  m.press()
+  for (let i=0;i<360;i++) {
+    const a = i/60*2*Math.PI/1.65
+    m.move({x:.56*Math.cos(a),y:.56*Math.sin(a)},0)
+    m.advance(1/60)
+  }
+  for (let i=1;i<=12;i++) {
+    m.move({x:i*1.4/12,y:-.45},0)
+    m.advance(1/60)
+  }
+  const s = m.active
+  m.release()
+  m.advance(1)
+  assert.ok(s.finish.peak && s.finish.done)
+  assert.ok(s.nodes.at(-1).overhang>.5 && s.finish.offset.y<0)
+})
+
+test('a fresh press cuts the old draw immediately and short taps keep their normal release',()=>{
+  const m = new ServingModel()
+  m.press()
+  m.advance(1.5)
+  const first = m.active
+  m.release()
+  m.advance(.1)
+  assert.ok(first.finish.peak && first.finish.pinch<1)
+  m.press()
+  m.advance(step)
+  assert.equal(first.finish.pinch,1)
+  const tap = m.active
+  m.release()
+  m.advance(1)
+  assert.ok(first.finish.done && tap.finish.done && !tap.finish.peak)
 })
 
 test('a miss does not lift the frame, use up the quota or block the next pour',()=>{

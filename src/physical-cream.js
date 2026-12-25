@@ -11,6 +11,23 @@ const clearance = 2.8
 const emptyClearance = 1.6
 const fadeEnd = coneRadius+2.5*radius
 
+// Look for a shelf below the very end, not just a full cone somewhere
+// below it. Ignore the last few links of the same continuous column.
+function peakSupport(model,strand,end) {
+  let support = end.contact ? 1 : 0
+  for (const s of model.strands) for (const n of s.nodes) {
+    if (s===strand && end.index-n.index<4) continue
+    const dy = end.p.y-n.p.y
+    const reach = strand.radius+s.radius
+    if (dy<=0 || dy>reach) continue
+    const d = end.p.distanceTo(n.p)
+    const below = MathUtils.smoothstep(dy/d,.18,.6)
+    support = Math.max(support,below*(1-MathUtils.smoothstep(d/reach,.88,1.06)))
+  }
+  // A falling curl can still touch itself. Let it fall with its base.
+  return support*(1-end.overhang)*(1-MathUtils.smoothstep(-end.v.y,2,8))
+}
+
 export class ServingModel extends CreamLab {
   constructor(flowMode='original',{shortStart=true}={}) {
     super('cone')
@@ -19,6 +36,7 @@ export class ServingModel extends CreamLab {
     this.initialGap = shortStart ? emptyClearance : clearance
     this.settings.gap = this.nozzle = this.outlet.y = this.initialGap
     this.rim = new Vector2()
+    this.lastLink = new Vector3()
   }
 
   clear() {
@@ -29,6 +47,51 @@ export class ServingModel extends CreamLab {
     this.travelSpeed = 0
     this.height = 0
     this.contactY = null
+  }
+
+  release() {
+    const s = this.active
+    super.release()
+    // Keep the ordinary cut for taps, misses and torn-off streams.
+    if (s?.finish && s.nodes.length>=6 && s.neck==null &&
+        s.nodes.some(n=>n.contact || n.neighbors.size)) {
+      s.finish.peak = true
+    }
+  }
+
+  updateFinish(strand) {
+    const {finish:f,nodes} = strand
+    if (!f?.peak) return super.updateFinish(strand)
+    const end = nodes.at(-1)
+    if (f.done) {
+      // A later sweep can dislodge the supporting fold.
+      if (end.overhang<1 || f.offset.y<=0) return
+      f.age = 0
+      f.done = false
+    }
+    f.age += step
+    // Close the valve immediately. Only stretch the surface, leaving
+    // the metered links free to fold and land under their own weight.
+    if (f.pinch<1) {
+      if (this.active) {
+        f.interrupted = true
+        f.pinch = 1
+      } else {
+        f.pinch = Math.min(1,f.age/.32)
+        const length = MathUtils.lerp(strand.feed,2.35,1-(1-f.pinch)**2)
+        f.offset.copy(this.up).multiplyScalar(length*(1-.6*end.overhang))
+      }
+      if (f.pinch<1) return
+      f.age = 0
+    }
+    // A supported end keeps the upward pull and a little of the last
+    // stroke. A hanging one follows the strand and droops instead.
+    const support = f.interrupted ? 0 : peakSupport(this,strand,end)
+    const along = this.lastLink.subVectors(end.p,nodes.at(-2).p).normalize()
+    const target = along.multiplyScalar(.91-.26*support)
+    target.y = MathUtils.lerp(Math.min(-.12,target.y-.52),2.04,support)
+    f.offset.lerp(target,1-Math.exp(-step/.09))
+    f.done = f.age>=.4
   }
 
   // The game moves the viewpoint around the grip. The lab moves a vessel
@@ -89,6 +152,11 @@ export class ServingModel extends CreamLab {
         high = Math.max(high,surface)
         if (distance<(2*radius)**2) near = Math.max(near,surface)
       }
+      if (strand.finish?.peak && strand.finish.pinch>.6) {
+        const end = strand.nodes.at(-1)
+        const visible = MathUtils.smoothstep(strand.finish.pinch,.6,1)
+        if (end.overhang<1 && end.v.y>=-4) high = Math.max(high,end.p.y+visible*strand.finish.offset.y)
+      }
     }
     this.height = Math.max(0,lipY+high/coneScale)
     this.contactY = this.active && Number.isFinite(near) ? lipY+(near-radius)/coneScale : null
@@ -141,7 +209,7 @@ export function createPhysicalCream(flowMode) {
   mesh.add(base.mesh,fused)
   mesh.visible = false
   const source = new Vector2()
-  let dirty = false
+  let dirty = false, extension = 0
   function pause() {
     if (model.active) {
       model.release()
@@ -156,8 +224,9 @@ export function createPhysicalCream(flowMode) {
     dirty = false
     mesh.position.set(-model.plate.x/coneScale,lipY,-model.plate.z/coneScale)
     fade.set(model.plate.x,model.plate.z,frame?.visibility ?? fade.z)
-    let extension = 0
-    if (frame && model.active) {
+    const finish = model.strands.at(-1)?.finish
+    if (!model.active && !(finish?.peak && finish.pinch<1)) extension = 0
+    else if (frame) {
       const rimY = gripY+(lipY-gripY)*model.up.y+mesh.position.x*model.up.x
       extension = Math.max(0,(frame.top-rimY)*coneScale-model.nozzle/model.up.y)
     }

@@ -525,6 +525,10 @@ export class CreamLab {
     this.active = null
   }
 
+  updateFinish(strand) {
+    finishPour(strand,this.outlet,!!this.active)
+  }
+
   advance(dt) {
     this.remainder += dt
     while (this.remainder >= step - 1e-10) {
@@ -699,7 +703,7 @@ export class CreamLab {
       const strand = this.strands[i]
       deform(strand.nodes,hard)
       yieldBends(strand.nodes,hard)
-      finishPour(strand,outlet,!!this.active)
+      this.updateFinish(strand)
       const cut = findTear(strand,this.plate,hard,rim)
       if (cut>=0) this.strands.splice(i,0,splitStrand(strand,cut))
     }
