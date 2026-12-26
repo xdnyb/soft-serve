@@ -9,43 +9,8 @@
 </head>
 <body>
   <h1>Soft Serve</h1>
-  <button id="debug" aria-label="调试模式" aria-pressed="false" aria-controls="tracking flow-mode cream-mode lab-open" title="调试模式">
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M8 3h8M10 3v6L4 19a1.4 1.4 0 0 0 1.25 2h13.5A1.4 1.4 0 0 0 20 19L14 9V3M8 14h8"/>
-    </svg>
-  </button>
-  <button id="lab-open" aria-haspopup="dialog">奶油实验室 ›</button>
-  <div id="cream-mode" role="group" aria-label="制作时的奶油模型">
-    <button data-cream="physical" aria-pressed="true">新奶油</button>
-    <button data-cream="classic" aria-pressed="false">旧奶油</button>
-  </div>
-  <div id="trace" hidden>
-    <svg viewBox="-70 -70 140 140" aria-label="相对筒口的落点轨迹">
-      <circle r="51.7" stroke="#e4e4e8" fill="#fafafa"/>
-      <circle r="33" stroke="#b6b6be" stroke-dasharray="3 4"/>
-      <path stroke="#0071e3" stroke-width="2.6"/>
-      <circle class="dot" r="4" fill="#0071e3" stroke="white"/>
-    </svg>
-    落点俯视图
-  </div>
   <canvas aria-label="三维空甜筒，拖动旋转，双指或滚轮缩放"></canvas>
   <footer>
-    <a id="download" hidden><b id="summary"></b>　保存文件 ↓</a>
-    <div id="flow-mode" role="group" aria-label="新奶油出料速度" hidden>
-      <button data-flow="adaptive" aria-pressed="true">自适应出料</button>
-      <button data-flow="low" aria-pressed="false">固定 10 mL/s</button>
-      <button data-flow="original" aria-pressed="false">原速 14 mL/s</button>
-    </div>
-    <div id="tracking" role="group" aria-label="制作时的体感算法" hidden>
-      <button data-algorithm="size" aria-pressed="true">大小圈</button>
-      <button data-algorithm="light" aria-pressed="false">轻起步</button>
-      <button data-algorithm="smooth" aria-pressed="false">柔和换向</button>
-      <button data-algorithm="natural" aria-pressed="false">自然跟手</button>
-      <button data-algorithm="steady" aria-pressed="false">稳圈实验</button>
-      <button data-algorithm="phase" aria-pressed="false">落点实验</button>
-      <button data-algorithm="free" aria-pressed="false">自由轨迹</button>
-      <button data-algorithm="classic" aria-pressed="false">原版</button>
-    </div>
     <div id="status" role="status">竖直握手机，开启后静止一秒</div>
     <div class="actions">
     <button id="trial">开始制作</button>
@@ -58,7 +23,6 @@
       <button id="dispense" disabled>按住出料</button>
       <button id="recenter" hidden title="重新校准视角" aria-label="重新校准视角">↺</button>
       <button id="view-mode" hidden>手动</button>
-      <button id="copy" hidden>复制轨迹</button>
       <button id="finish">退出</button>
     </div>
     <div class="home-options">
@@ -66,14 +30,8 @@
         <svg viewBox="0 0 24 24"><path d="M9 16C4.8 15.5 2 14 2 12c0-2.4 4.5-4.4 10-4.4s10 2 10 4.4c0 1.6-2 3-5 3.7M6 12.8l3 3.3-3.6 2.5"/></svg>
         拖动旋转 · 双指缩放
       </span>
-      <label>落点俯视图<input id="trace-toggle" type="checkbox" role="switch" aria-controls="trace" autocomplete="off"></label>
     </div>
   </footer>
-  <dialog id="fallback">
-    <label for="log">长按下方记录，全选并复制</label>
-    <textarea id="log" readonly></textarea>
-    <form method="dialog"><button>关闭</button></form>
-  </dialog>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

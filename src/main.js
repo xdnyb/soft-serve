@@ -1,4 +1,5 @@
 import { setupServing } from './serve.js'
+import { setupPlaytest } from './playtest.js'
 import { motionControl } from './motion.js'
 import './style.css'
 import * as THREE from 'three'
@@ -69,20 +70,9 @@ const ball = new THREE.Mesh(
 ball.visible = false
 cup.add(ball)
 const updateMotion = motionControl(requestDraw, reset)
-const updateServing = setupServing(cup, controls, requestDraw, reset, updateMotion.leavePreview, ball)
-const lab = document.querySelector('#lab-open')
-lab.onclick = async () => {
-  lab.disabled = true
-  try {
-    const { openLab } = await import('./lab/index.js')
-    if (!document.querySelector('#debug').hidden) {
-      updateMotion.leavePreview()
-      openLab()
-    }
-  } finally {
-    lab.disabled = false
-  }
-}
+const tools = import.meta.env.DEV || import.meta.env.MODE==='phone'
+  ? setupPlaytest(updateMotion.leavePreview) : null
+const updateServing = setupServing(cup, controls, requestDraw, reset, updateMotion.leavePreview, ball, tools)
 // The 100dvh layout can settle after pageshow without a window resize.
 new ResizeObserver(resize).observe(canvas)
 window.addEventListener('resize', resize)

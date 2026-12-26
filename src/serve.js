@@ -3,75 +3,13 @@ import { advanceGesture, createGestureTracker, createOrbitFilter } from './gestu
 import { followHeight, frameDispenser, overview, gripY, gripRoll, pourLevel, servingOffset, workingDistance } from './dispenser.js'
 import { createWindowTracker } from './motion.js'
 import { MathUtils, Vector2, Vector3, Quaternion } from 'three'
-import { createTrail } from './trail.js'
-import { createRecording } from './recording.js'
 import { createCream } from './cream.js'
 import { createPhysicalCream } from './physical-cream.js'
 
-export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
+export function setupServing(cup, controls, draw, reset, leavePreview, ball, tools) {
   const start = document.querySelector('#trial')
-  const trail = createTrail()
-  const traceToggle = document.querySelector('#trace-toggle')
-  let showTrace
-  const copy = document.querySelector('#copy')
-  const download = document.querySelector('#download')
-  const summary = document.querySelector('#summary')
-  const fallback = document.querySelector('#fallback')
-  const log = document.querySelector('#log')
-  let recording, report, orientationSample
-  copy.onclick = async () => {
-    const text = report
-    try {
-      await navigator.clipboard.writeText(text)
-      if (finished && text === report) status.textContent = '轨迹已复制，可粘贴到聊天中'
-    } catch {
-      if (!finished || text !== report) return
-      log.value = text
-      fallback.showModal()
-      log.focus()
-      log.select()
-    }
-  }
-  fallback.onclose = () => { log.value = '' }
-  const debug = document.querySelector('#debug')
-  const tracking = document.querySelector('#tracking')
-  const choices = tracking.querySelectorAll('button')
-  const recipes = document.querySelectorAll('#cream-mode button')
-  const flowPanel = document.querySelector('#flow-mode')
-  const flows = flowPanel.querySelectorAll('button')
-  let flowMode, debugging = false, physical = true
-  function selectFlow(button) {
-    flowMode = button.dataset.flow
-    for (const choice of flows) choice.setAttribute('aria-pressed', String(choice===button))
-  }
-  for (const button of flows) button.onclick = () => selectFlow(button)
-  selectFlow(flows[0])
-  function selectCream(button) {
-    physical = button.dataset.cream === 'physical'
-    flowPanel.hidden = !debugging || !physical
-    for (const choice of recipes) choice.setAttribute('aria-pressed', String(choice===button))
-  }
-  for (const button of recipes) button.onclick = () => selectCream(button)
-  const defaultAlgorithm = tracking.querySelector('[aria-pressed="true"]')
-  let selected, options
-  function selectAlgorithm(button) {
-    selected = button
-    options = trackingOptions(button.dataset.algorithm)
-    for (const choice of choices) choice.setAttribute('aria-pressed', String(choice === button))
-  }
-  for (const button of choices) button.onclick = () => selectAlgorithm(button)
-  selectAlgorithm(defaultAlgorithm)
-  debug.onclick = () => {
-    debugging = !debugging
-    debug.setAttribute('aria-pressed',String(debugging))
-    tracking.hidden = !debugging
-    flowPanel.hidden = !debugging || !physical
-    if (!debugging) {
-      selectAlgorithm(defaultAlgorithm)
-      selectCream(recipes[0])
-      selectFlow(flows[0])
-    }
-  }
+  const title = document.querySelector('h1')
+  let recording, orientationSample, options, physical
   const newTracker = () => options.free ? createFreeTracker(options) : createGestureTracker({frameFiltered:true})
   const observe = document.querySelector('#motion')
   const status = document.querySelector('#status')
@@ -101,7 +39,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     view.calibrate()
     if (!finished) {
       recording?.mark('reset',performance.now())
-      trail.reset(true,showTrace)
+      tools?.recenter()
     }
     if (!finished && !manual) {
       release()
@@ -238,18 +176,10 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     clearTimeout(timeout)
     window.removeEventListener('devicemotion', receive)
     ready = false
-    if (recording) {
-      report = recording.exportText(performance.now())
-      const label = manual ? '手动模拟' : selected.textContent+' · '+recording.samples+' 点'
-      summary.textContent = '轨迹 v2 · '+(showTrace ? '有图' : '无图')+' · '+label+(recording.skipped ? ' · 超限截断' : '')
-      download.download = 'soft-serve-v2-'+Date.now()+'.txt'
-      download.href = URL.createObjectURL(new Blob([report],{type:'text/plain;charset=utf-8'}))
-      download.hidden = false
-      recording = null
-      copy.hidden = false
-    }
     if (!finished) {
-      trail.reset(false)
+      if (recording) tools.finish(recording,manual)
+      recording = null
+      title.hidden = false
       ball.visible = false
       finished = true
       finalRoll = cup.rotation.z
@@ -259,11 +189,8 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
       finish.textContent = '重新制作'
       return
     }
-    if (download.hasAttribute('href')) URL.revokeObjectURL(download.href)
-    download.removeAttribute('href')
-    download.hidden = true
-    report = orientationSample = null
-    copy.hidden = true
+    tools?.reset()
+    orientationSample = null
     window.removeEventListener('deviceorientation',orient)
     view.clear()
     lean(0)
@@ -271,16 +198,14 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     cream = null
     panel.hidden = true
     controls.maxDistance = defaultMaxDistance
-    tracking.hidden = !debugging
-    flowPanel.hidden = !debugging || !physical
-    debug.hidden = start.parentElement.hidden = hint.hidden = false
+    start.parentElement.hidden = hint.hidden = false
     status.textContent = '竖直握手机，开启后静止一秒'
     controls.target.set(0,0,0)
     reset()
   }
   finish.onclick = exit
   start.onclick = async () => {
-    debug.hidden = tracking.hidden = flowPanel.hidden = true
+    tools?.hide()
     leavePreview()
     const api = window.DeviceMotionEvent
     const desktop = !navigator.maxTouchPoints
@@ -303,17 +228,10 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     panel.hidden = dispense.hidden = false
     dispense.disabled = true
     finish.textContent = '完成'
-    const started = performance.now()
-    recording = createRecording(started)
-    recording.mark(physical ? 'cream-physical' : 'cream-classic',started)
-    if (physical) {
-      recording.mark('flow-'+flowMode,started)
-      recording.mark('short-start',started)
-    }
-    if (options.free) recording.mark(selected.dataset.algorithm,started)
-    showTrace = traceToggle.checked
-    recording.mark(showTrace ? 'trace-on' : 'trace-off',started)
-    trail.reset(true,showTrace)
+    title.hidden = true
+    options = trackingOptions(tools?.algorithm ?? 'size')
+    physical = tools?.physical ?? true
+    recording = tools?.begin(options)
     contact.set(0,0)
     manual = ready = finished = false
     useView = true
@@ -326,7 +244,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
     lastFrame = undefined
     capped = false
     dispense.textContent = '按住出料'
-    cream = physical ? createPhysicalCream(flowMode) : createCream({meshInterval:1/30})
+    cream = physical ? createPhysicalCream(tools?.flowMode ?? 'adaptive') : createCream({meshInterval:1/30})
     cup.add(cream.mesh)
     controls.enabled = false
     controls.enableDamping = false
@@ -390,7 +308,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball) {
       const roll = follow && options.free && ready ? gripRoll(track.roll,cream.height) : 0
       lean(roll)
       const frame = frameDispenser(camera,offset,controls.target.y,cream.height,contact,yaw,roll,pourLevel(cream.height))
-      trail.update(contact,time)
+      tools?.update(contact,time)
       ball.visible = ready && !cream.started && owner === undefined
       if (ball.visible) ball.position.set(contact.x,1.55,contact.y)
       const held = owner !== undefined

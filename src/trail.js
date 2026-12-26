@@ -6,7 +6,6 @@ export function createTrail() {
   const history = []
   function reset(active, visible = true) {
     panel.hidden = !active || !visible
-    document.querySelector('h1').hidden = active
     history.length = 0
     path.setAttribute('d','')
     dot.setAttribute('cx',0)
