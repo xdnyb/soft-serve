@@ -220,6 +220,7 @@ footer:has(#dispense:not([hidden])) #status {
 }
 #pour #share { padding: 0 32px; }
 #postcard {
+  --pill-radius: 999px;
   width: min(90vw, 400px);
   padding: 0;
   border: 0;
@@ -246,13 +247,13 @@ footer:has(#dispense:not([hidden])) #status {
   padding: 4px;
   background: #f7f1eb;
   margin: 0 20px 14px;
-  border-radius: 16px;
+  border-radius: var(--pill-radius);
 }
 #formats button {
   background: transparent;
   flex: 1;
   gap: 4px;
-  border-radius: 12px;
+  border-radius: var(--pill-radius);
   color: #89543b;
   height: 40px;
   font: inherit;
@@ -287,7 +288,7 @@ footer:has(#dispense:not([hidden])) #status {
   justify-content: center;
   gap: 7px;
   padding: 0;
-  border-radius: 25px;
+  border-radius: var(--pill-radius);
   text-decoration: none;
   font: inherit;
   font-weight: 600;
