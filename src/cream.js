@@ -45,7 +45,7 @@ export function supportHeight(samples, x, z, radius, path, time = 0) {
   return limit
 }
 
-export function createCream({meshInterval = 0} = {}) {
+export function createCream({meshInterval = 0, hideStream = false} = {}) {
   const mesh = new Group()
   const surface = createSurface(meshInterval)
   const stream = fallingStream()
@@ -141,6 +141,7 @@ export function createCream({meshInterval = 0} = {}) {
     // support. Gravity acts on those nodes instead of restarting the pour.
     contact.set(x,missed ? -frame.top-3 : connected ? Math.max(bed,center.y) : bed,z)
     const landed = stream.update(dt,contact,width,frame,missed)
+    if (hideStream) stream.mesh.visible = false
     if (!landed || missed) {
       disconnect()
       return

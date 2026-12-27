@@ -1,3 +1,5 @@
+import { revealMs } from './replay.js'
+import { t } from './i18n.js'
 import { createFreeTracker, trackingOptions } from './free.js'
 import { advanceGesture, createGestureTracker, createOrbitFilter } from './gesture.js'
 import { followHeight, frameDispenser, overview, gripY, gripRoll, pourLevel, servingOffset, workingDistance } from './dispenser.js'
@@ -6,55 +8,44 @@ import { MathUtils, Vector2, Vector3, Quaternion } from 'three'
 import { createCream } from './cream.js'
 import { createPhysicalCream } from './physical-cream.js'
 
-export function setupServing(cup, controls, draw, reset, leavePreview, ball, tools) {
+const straightenMs = 720
+
+export function setupServing(cup, controls, draw, reset, ball, tools, take) {
   const start = document.querySelector('#trial')
   const title = document.querySelector('h1')
+  const footer = document.querySelector('footer')
   let recording, orientationSample, options, physical
   const newTracker = () => options.free ? createFreeTracker(options) : createGestureTracker({frameFiltered:true})
-  const observe = document.querySelector('#motion')
+  const home = document.querySelector('#home')
   const status = document.querySelector('#status')
-  const hint = document.querySelector('footer span')
   const panel = document.querySelector('#pour')
   const dispense = document.querySelector('#dispense')
   const finish = document.querySelector('#finish')
+  const share = document.querySelector('#share')
   const canvas = document.querySelector('canvas')
   const recenter = document.querySelector('#recenter')
-  const viewMode = document.querySelector('#view-mode')
+  const inspectHint = document.querySelector('#inspect-hint')
   const view = createWindowTracker(draw)
-  let useView = true
-  function updateViewUI() {
-    recenter.hidden = !view.active || !useView
-    viewMode.hidden = !finished || !view.active
-    viewMode.textContent = useView ? '手动' : '体感'
-    if (finished) status.textContent = view.active && useView ? '转动手机查看成品' : '拖动查看成品'
-  }
   function orient(event) {
     recording?.orient(performance.now(),event)
     orientationSample = event
     const first = !view.active
-    if (first || useView) view.receive(event)
-    if (first && view.active) updateViewUI()
+    view.receive(event)
+    if (first && view.active) recenter.hidden = false
   }
   recenter.onclick = () => {
     view.calibrate()
-    if (!finished) {
-      recording?.mark('reset',performance.now())
-      tools?.recenter()
-    }
-    if (!finished && !manual) {
+    recording?.mark('reset',performance.now())
+    tools?.recenter()
+    if (!manual) {
       release()
       ready = false
       dispense.disabled = true
-      status.textContent = '握稳手机，正在校准'
+      status.textContent = t('steady')
       display.set(0,0)
       point.set(0,0)
       track = newTracker()
     }
-  }
-  viewMode.onclick = () => {
-    useView = !useView
-    updateViewUI()
-    draw()
   }
   let cream, track, timeout, last, owner, manual, ready, finished
   let capped = false
@@ -62,9 +53,9 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball, too
     if (!ready) return
     capped = !!cream.full
     dispense.disabled = capped
-    dispense.textContent = capped ? '已达上限' : '按住出料'
-    status.textContent = capped ? '已达上限，可完成制作或等掉落后再试' :
-      manual ? '模拟模式 · 按住出料键并拖动画圈' : '按住出料，在身前轻轻移动手机'
+    dispense.textContent = capped ? t('full') : t('hold')
+    status.textContent = capped ? t('limit') :
+      manual ? t('manual') : t('aim')
   }
   const point = new Vector2()
   const display = new Vector2()
@@ -76,7 +67,30 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball, too
   }
   const fromPosition = new Vector3()
   const fromRotation = new Quaternion()
+  const vertical = new Vector3(0,1,0)
+  const orbitRotation = new Quaternion()
   const defaultMaxDistance = controls.maxDistance
+  function frameResult(camera, elapsed) {
+    const full = overview(cream.height,camera.fov)
+    controls.target.y = full.centerY
+    controls.maxDistance = Math.max(defaultMaxDistance,full.distance*1.25)
+    // Pull back and orbit on the same clock. Apply yaw after the pullback
+    // so interpolation can't dilute the turn or take the shorter arc.
+    const remaining = 1-Math.min(1,elapsed/revealMs)
+    const blend = remaining*remaining
+    camera.rotation.set(-.16,0,0,'YXZ')
+    camera.position.set(0,0,full.distance).applyQuaternion(camera.quaternion).add(controls.target)
+    camera.position.lerp(fromPosition,blend)
+    camera.quaternion.slerp(fromRotation,blend)
+    const turn = MathUtils.smoothstep(elapsed,0,revealMs)
+    orbitRotation.setFromAxisAngle(vertical,turn*2*Math.PI)
+    camera.position.applyQuaternion(orbitRotation)
+    camera.quaternion.premultiply(orbitRotation)
+  }
+  canvas.addEventListener('pointermove', event => {
+    if (event.buttons && !inspectHint.hidden) inspectHint.hidden = true
+  })
+  canvas.addEventListener('wheel', () => { inspectHint.hidden = true }, {passive:true})
   const contact = new Vector2()
   const offset = new Vector2()
   const origin = new Vector2()
@@ -84,9 +98,10 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball, too
   function release() {
     if (owner !== undefined) recording?.mark('up',performance.now())
     cream?.pause()
+    take?.pause()
     owner = undefined
     delete dispense.dataset.held
-    dispense.textContent = capped ? '已达上限' : '按住出料'
+    dispense.textContent = capped ? t('full') : t('hold')
     draw()
   }
   function press(id) {
@@ -95,7 +110,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball, too
     recording?.mark("down",performance.now())
     last = performance.now()
     dispense.dataset.held = ''
-    dispense.textContent = '松开停止'
+    dispense.textContent = t('release')
     draw()
   }
   dispense.onpointerdown = event => {
@@ -156,7 +171,7 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball, too
           point.set(0,0)
           draw()
         }
-        const hint = !options.free && Math.abs(orientationSample.beta)<20 ? '请竖起手机再握稳' : '握稳手机，正在校准'
+        const hint = !options.free && Math.abs(orientationSample.beta)<20 ? t('upright') : t('steady')
         if (status.textContent !== hint) status.textContent = hint
       }
       return
@@ -172,11 +187,15 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball, too
     showCapacity()
   }
   function exit() {
+    if (finished && reveal !== undefined) return
     release()
     clearTimeout(timeout)
     window.removeEventListener('devicemotion', receive)
     ready = false
     if (!finished) {
+      window.removeEventListener('deviceorientation',orient)
+      orientationSample = null
+      view.clear()
       if (recording) tools.finish(recording,manual)
       recording = null
       title.hidden = false
@@ -184,32 +203,34 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball, too
       finished = true
       finalRoll = cup.rotation.z
       reveal = 0
-      updateViewUI()
+      footer.hidden = true
+      status.textContent = ''
+      recenter.hidden = true
       dispense.hidden = true
-      finish.textContent = '重新制作'
+      finish.textContent = t('restart')
       return
     }
     tools?.reset()
-    orientationSample = null
-    window.removeEventListener('deviceorientation',orient)
-    view.clear()
+    share.hidden = true
+    inspectHint.hidden = true
     lean(0)
+    take?.reset()
     cream.dispose()
     cream = null
     panel.hidden = true
     controls.maxDistance = defaultMaxDistance
-    start.parentElement.hidden = hint.hidden = false
-    status.textContent = '竖直握手机，开启后静止一秒'
+    home.hidden = false
+    status.textContent = ''
     controls.target.set(0,0,0)
     reset()
   }
   finish.onclick = exit
   start.onclick = async () => {
     tools?.hide()
-    leavePreview()
     const api = window.DeviceMotionEvent
     const desktop = !navigator.maxTouchPoints
-    start.disabled = observe.disabled = true
+    start.disabled = true
+    start.textContent = t('wait')
     let allowed = !desktop && isSecureContext && !!api
     const orientation = window.DeviceOrientationEvent
     let canObserve = !desktop && isSecureContext && !!orientation
@@ -223,19 +244,19 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball, too
     const permissions = await Promise.all([request(api,allowed),request(orientation,canObserve)])
     allowed = permissions[0]
     canObserve = permissions[1]
-    start.disabled = observe.disabled = false
-    start.parentElement.hidden = hint.hidden = true
+    start.disabled = false
+    start.textContent = t('start')
+    home.hidden = true
     panel.hidden = dispense.hidden = false
     dispense.disabled = true
-    finish.textContent = '完成'
+    finish.textContent = t('finish')
     title.hidden = true
     options = trackingOptions(tools?.algorithm ?? 'size')
     physical = tools?.physical ?? true
     recording = tools?.begin(options)
     contact.set(0,0)
     manual = ready = finished = false
-    useView = true
-    updateViewUI()
+    recenter.hidden = true
     if (canObserve) window.addEventListener('deviceorientation',orient)
     point.set(0,0)
     display.set(0,0)
@@ -243,8 +264,10 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball, too
     reveal = undefined
     lastFrame = undefined
     capped = false
-    dispense.textContent = '按住出料'
-    cream = physical ? createPhysicalCream(tools?.flowMode ?? 'adaptive') : createCream({meshInterval:1/30})
+    dispense.textContent = t('hold')
+    const flowMode = tools?.flowMode ?? 'adaptive'
+    take?.reset(physical,flowMode)
+    cream = physical ? createPhysicalCream(flowMode) : createCream({meshInterval:1/30})
     cup.add(cream.mesh)
     controls.enabled = false
     controls.enableDamping = false
@@ -252,76 +275,77 @@ export function setupServing(cup, controls, draw, reset, leavePreview, ball, too
     controls.enableDamping = true
     draw()
     if (!allowed || !canObserve) return useManual()
-    status.textContent = '竖直握好手机，静止一秒'
+    status.textContent = t('initial')
     track = newTracker()
     window.addEventListener('devicemotion',receive)
     timeout = setTimeout(useManual,5000)
   }
-  return function update(camera,time) {
-    if (!cream) return false
-    const observing = view.active && useView
-    const circling = !finished && !manual && ready && track?.circling
-    const dt = lastFrame === undefined ? 16 : time-lastFrame
-    lastFrame = time
+  function updateResult(camera,dt) {
     if (reveal === 0) {
       fromPosition.copy(camera.position)
       fromRotation.copy(camera.quaternion)
     }
     if (reveal !== undefined) {
-      reveal += MathUtils.clamp(dt,1,50)
-      lean(finalRoll*(1-MathUtils.smoothstep(reveal,0,720)))
+      reveal += MathUtils.clamp(dt,0,50)
+      lean(finalRoll*(1-MathUtils.smoothstep(reveal,0,straightenMs)))
     }
-    if (finished && cream.moving) {
-      cream.settle(dt/1000,cup.rotation.z)
+    const settleTime = cream.moving ? dt/1000 : null
+    if (settleTime!==null) {
+      cream.settle(settleTime,cup.rotation.z)
       if (cream.moving) draw()
     }
-    if (finished && reveal === undefined && !observing) return false
-    let distance = workingDistance
-    if (finished) {
-      const full = overview(cream.height,camera.fov)
-      controls.target.y = full.centerY
-      distance = full.distance
-      controls.maxDistance = Math.max(defaultMaxDistance,distance*1.25)
+    if (reveal === undefined) return true
+    frameResult(camera,reveal)
+    take?.reveal(reveal,settleTime,cup.rotation.z)
+    if (reveal >= revealMs) {
+      reveal = undefined
+      share.hidden = false
+      footer.hidden = false
+      inspectHint.hidden = false
+      return true
+    }
+    draw()
+    return false
+  }
+
+  // Only manual inspection of a revealed result allows drag and zoom.
+  return function update(camera,time) {
+    if (!cream) return false
+    const dt = lastFrame === undefined ? 16 : time-lastFrame
+    lastFrame = time
+    if (finished) return updateResult(camera,dt)
+    const circling = !manual && ready && track?.circling
+    focus = followHeight(focus,cream.contactY,dt)
+    controls.target.y = focus
+    if (view.active) {
+      view.update(camera,time,workingDistance,focus,true,circling)
     } else {
-      focus = followHeight(focus,cream.contactY,dt)
-      controls.target.y = focus
+      camera.rotation.set(-.43,0,0)
+      camera.position.set(0,0,workingDistance).applyQuaternion(camera.quaternion).add(controls.target)
     }
-    if (observing) {
-      view.update(camera,time,distance,controls.target.y,!finished,circling)
-    } else {
-      camera.rotation.set(finished ? -.16 : -.43,0,0)
-      camera.position.set(0,0,distance).applyQuaternion(camera.quaternion).add(controls.target)
+    const follow = !manual
+    const target = options.free ? point : orbit(point,dt,circling)
+    if (follow && advanceGesture(display,target,dt,20)) draw()
+    const yaw = follow && view.active ? (options.free ? track.yaw : view.yaw) : 0
+    servingOffset(follow ? display : point,yaw,offset,options.phase)
+    const roll = follow && options.free && ready ? gripRoll(track.roll,cream.height) : 0
+    lean(roll)
+    const frame = frameDispenser(camera,offset,controls.target.y,cream.height,contact,yaw,roll,pourLevel(cream.height))
+    tools?.update(contact,time)
+    ball.visible = ready && !cream.started && owner === undefined
+    if (ball.visible) ball.position.set(contact.x,1.55,contact.y)
+    const held = owner !== undefined
+    if (physical || held) {
+      const seconds = (held ? time-last : dt)/1000
+      cream.step(contact,seconds,held,frame)
+      take?.pour(contact,seconds,held,frame,cream.height)
+      last = time
+      if (physical && held && !cream.pouring) release()
+      if (!!cream.full !== capped) showCapacity()
+      if (cream.moving || owner !== undefined) draw()
     }
-    if (reveal !== undefined) {
-      const ease = MathUtils.smoothstep(reveal,0,720)
-      camera.position.lerp(fromPosition,1-ease)
-      camera.quaternion.slerp(fromRotation,1-ease)
-      if (ease===1) reveal = undefined
-      draw()
-    }
-    if (!finished) {
-      const follow = !manual
-      const target = options.free ? point : orbit(point,dt,circling)
-      if (follow && advanceGesture(display,target,dt,20)) draw()
-      const yaw = follow && view.active ? (options.free ? track.yaw : view.yaw) : 0
-      servingOffset(follow ? display : point,yaw,offset,options.phase)
-      const roll = follow && options.free && ready ? gripRoll(track.roll,cream.height) : 0
-      lean(roll)
-      const frame = frameDispenser(camera,offset,controls.target.y,cream.height,contact,yaw,roll,pourLevel(cream.height))
-      tools?.update(contact,time)
-      ball.visible = ready && !cream.started && owner === undefined
-      if (ball.visible) ball.position.set(contact.x,1.55,contact.y)
-      const held = owner !== undefined
-      if (physical || held) {
-        cream.step(contact,(held ? time-last : dt)/1000,held,frame)
-        last = time
-        if (physical && held && !cream.pouring) release()
-        if (!!cream.full !== capped) showCapacity()
-        if (cream.moving || owner !== undefined) draw()
-      }
-      recording?.frame(time,manual,ready,owner !== undefined,point,follow ? display : point,
-        yaw,camera.rotation.x,contact,cream.height)
-    }
-    return true
+    recording?.frame(time,manual,ready,owner !== undefined,point,follow ? display : point,
+      yaw,camera.rotation.x,contact,cream.height)
+    return false
   }
 }

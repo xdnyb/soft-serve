@@ -13,6 +13,7 @@
     "replay": "node scripts/replay.mjs"
   },
   "dependencies": {
+    "mediabunny": "^1.66.8",
     "three": "^0.187.0"
   },
   "devDependencies": {

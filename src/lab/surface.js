@@ -25,6 +25,8 @@ export function creamSurface() {
   const up = new T.Vector3(0,1,0)
   const rotation = new T.Quaternion()
   const frames = new WeakMap()
+  let preview = false
+  const previewNormal = new T.Vector3()
   const midTangent = new T.Vector3(), midNormal = new T.Vector3()
   function align(direction) {
     if (direction.lengthSq() < 1e-9) return
@@ -35,14 +37,17 @@ export function creamSurface() {
   function transport(node) {
     const frame = frames.get(node)
     if (!frame) {
-      frames.set(node,{ tangent:tangent.clone(), normal:normal.clone() })
+      if (!preview) frames.set(node,{ tangent:tangent.clone(), normal:normal.clone() })
       return 0
     }
-    frame.normal.applyQuaternion(rotation.setFromUnitVectors(frame.tangent,tangent))
-    frame.tangent.copy(tangent)
+    // The export-only cropped pass must not change the ridge orientation
+    // carried over from the complete strand on the next simulation step.
+    const radial = preview ? previewNormal.copy(frame.normal) : frame.normal
+    radial.applyQuaternion(rotation.setFromUnitVectors(frame.tangent,tangent))
+    if (!preview) frame.tangent.copy(tangent)
     // Connect the nearest equivalent ridge of the sixfold profile.
-    const angle = Math.atan2(binormal.crossVectors(normal,frame.normal).dot(tangent),
-      normal.dot(frame.normal))
+    const angle = Math.atan2(binormal.crossVectors(normal,radial).dot(tangent),
+      normal.dot(radial))
     const period = Math.PI/3
     const twist = angle - period*Math.round(angle/period)
     normal.applyAxisAngle(tangent,twist)
@@ -283,7 +288,8 @@ export function creamSurface() {
     smoothRidges(start,count)
   }
 
-  function update(model,{extension=0,normals=true,strands=model.strands}={}) {
+  function update(model,{extension=0,normals=true,strands=model.strands,readOnly=false}={}) {
+    preview = readOnly
     count = 0
     geometry.userData.openRings.length = 0
     plate = model.plate

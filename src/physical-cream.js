@@ -195,13 +195,16 @@ function spillFade(material) {
   return fade
 }
 
-export function createPhysicalCream(flowMode) {
+export function createPhysicalCream(flowMode,{deferFusion=false,deposited}={}) {
   const model = new ServingModel(flowMode)
   const mesh = new Group()
   // Spend fewer sub-rays on the larger game view. Keep the same grid
   // throughout a serving so the ridges don't change as the pile grows.
   const base = creamSurface(), shell = liveShell({cell:.135,samples:2})
   const material = base.mesh.material
+  // Broader highlights on both the extruded strand and its fused surface.
+  material.roughness = .62
+  material.color.setHex(0xfff6e8)
   const fade = spillFade(material)
   const fused = new Mesh(shell.geometry,material)
   fused.frustumCulled = false
@@ -209,7 +212,8 @@ export function createPhysicalCream(flowMode) {
   mesh.add(base.mesh,fused)
   mesh.visible = false
   const source = new Vector2()
-  let dirty = false, extension = 0
+  let dirty = false, extension = 0, needsFusion = false
+  let visible, visibleHeight = 0
   function pause() {
     if (model.active) {
       model.release()
@@ -236,6 +240,24 @@ export function createPhysicalCream(flowMode) {
     const strands = fade.z ? model.strands : model.strands.filter(s=>s.nodes.some(({p})=>
       (p.x-model.plate.x)**2+(p.z-model.plate.z)**2<reach*reach))
     base.update(model,{extension,normals:false,strands})
+    if (deposited) {
+      visible = deposited(strands,ticks*step)
+      visibleHeight = 0
+      for (const {nodes,radius,finish} of visible) {
+        for (const n of nodes) visibleHeight = Math.max(visibleHeight,n.p.y+radius)
+        if (finish) visibleHeight = Math.max(visibleHeight,nodes.at(-1).p.y+finish.offset.y)
+      }
+    }
+    // During video export each step still transports the flute orientation.
+    // Only the frames actually shown need the more expensive fused shell.
+    needsFusion = true
+    if (!deferFusion) fuse()
+  }
+
+  function fuse() {
+    if (!needsFusion) return
+    needsFusion = false
+    if (visible) base.update(model,{strands:visible,normals:false,readOnly:true})
     mesh.visible = base.mesh.visible
     fused.visible = mesh.visible && shell.update(base.mesh.geometry,model.plate,true)
     if (fused.visible) base.mesh.visible = false
@@ -243,7 +265,7 @@ export function createPhysicalCream(flowMode) {
   }
 
   return {
-    mesh, pause,
+    mesh, pause, fuse,
     step(contact,dt,held,frame) {
       model.move(source.set(frame.sourceX,contact.y),frame.roll)
       if (held) model.press()
@@ -256,7 +278,7 @@ export function createPhysicalCream(flowMode) {
     },
     get pouring() { return !!model.active },
     get started() { return model.volume>0 },
-    get height() { return model.height },
+    get height() { return deposited ? lipY+visibleHeight/coneScale : model.height },
     get contactY() { return model.contactY },
     get moving() { return dirty || model.moving },
     get full() { return model.full },

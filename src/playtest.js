@@ -2,7 +2,10 @@ import { createTrail } from './trail.js'
 import { createRecording } from './recording.js'
 
 // Loaded only for the development server and local phone builds.
-export function setupPlaytest(leavePreview) {
+export function setupPlaytest(search) {
+  // Skip the entire recorder and UI so the phone can preview the player flow.
+  if (new URLSearchParams(search).get('preview') === '1') return null
+
   document.querySelector('h1').insertAdjacentHTML('afterend',`
   <button id="debug" aria-label="调试模式" aria-pressed="false" aria-controls="tracking flow-mode cream-mode lab-open" title="调试模式">
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -124,10 +127,7 @@ export function setupPlaytest(leavePreview) {
     lab.disabled = true
     try {
       const { openLab } = await import('./lab/index.js')
-      if (!debug.hidden) {
-        leavePreview()
-        openLab()
-      }
+      if (!debug.hidden) openLab()
     } finally {
       lab.disabled = false
     }

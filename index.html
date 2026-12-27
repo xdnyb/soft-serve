@@ -5,33 +5,92 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
   <link rel="icon" href="data:,">
-  <title>Soft Serve · 接冰淇淋</title>
+  <title>冰？冰冰冰！</title>
 </head>
 <body>
-  <h1>Soft Serve</h1>
-  <canvas aria-label="三维空甜筒，拖动旋转，双指或滚轮缩放"></canvas>
+  <h1>冰？冰冰冰！</h1>
+  <details class="locale" id="language">
+    <summary aria-labelledby="language-label language-name">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>
+      </svg>
+      <span id="language-label" data-i18n="language" hidden>语言</span>
+      <span id="language-name">简体中文</span>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+    </summary>
+    <div role="group" aria-labelledby="language-label">
+      <button value="auto" data-i18n="auto">跟随系统</button>
+      <button value="zh-CN" lang="zh-CN">简体中文</button>
+      <button value="zh-TW" lang="zh-TW">繁體中文</button>
+      <button value="en" lang="en">English</button>
+    </div>
+  </details>
+  <canvas data-label="cone" aria-label="三维甜筒"></canvas>
   <footer>
-    <div id="status" role="status">竖直握手机，开启后静止一秒</div>
-    <div class="actions">
-    <button id="trial">开始制作</button>
-    <button id="motion">开启体感</button>
-    <button id="reset" aria-label="复位视角" title="复位视角">
-      <svg viewBox="0 0 24 24"><path d="M4 5v5h5M4.4 10a8 8 0 1 1 .6 6"/></svg>
-    </button>
+    <div id="status" role="status"></div>
+    <div id="home">
+      <div class="guide">
+        <svg viewBox="0 0 84 68" aria-hidden="true">
+          <path d="M68 15C55 4 8 8 8 22s58 18 66 4" stroke-dasharray="3 4" opacity=".65"/>
+          <path d="m68 25 6 1 1 6"/>
+          <g>
+            <rect x="29" y="10" width="24" height="40" rx="5" fill="white"/>
+            <path d="M38 14h6M38 46h6"/>
+            <path fill="#ffe8cf" d="M42 58c-1-6-8-8-9-14l-2-10c-.5-4 4-5 6-1l4 8c4-3 8-3 12-3V23c3-3 7 0 5 4 5-1 6 4 4 6 4 1 4 5 2 7 3 5-5 12-4 18"/>
+            <path d="m58 27-5 4m9 2-5 4m7 3-4 3"/>
+          </g>
+        </svg>
+        <div id="guide-text" data-i18n="guide">把手机当作手中的甜筒<br>轻轻画圈，接住冰淇淋</div>
+      </div>
+      <div class="actions home-options">
+        <button id="trial" data-i18n="start" aria-describedby="guide-text">开始制作</button>
+      </div>
+    </div>
+    <div id="inspect-hint" hidden>
+      <svg viewBox="0 0 64 44" aria-hidden="true">
+        <path d="M5 12h54M11 6l-6 6 6 6M53 6l6 6-6 6" opacity=".65"/>
+        <g>
+          <circle cx="30" cy="12" r="8" fill="white" stroke="none"/>
+          <circle cx="30" cy="12" r="7" opacity=".45"/>
+          <path fill="#ffe8cf" d="M28 40c-1-5-6-9-9-14-2-4 1-6 4-4l4 4V12a3 3 0 0 1 6 0v9a3 3 0 0 1 6 0v2a3 3 0 0 1 6 0v2c3-2 5 0 5 3 0 5-3 8-3 12"/>
+        </g>
+      </svg>
+      <span data-i18n="inspect">单指拖动旋转，双指缩放</span>
     </div>
     <div class="actions" id="pour" hidden>
-      <button id="dispense" disabled>按住出料</button>
-      <button id="recenter" hidden title="重新校准视角" aria-label="重新校准视角">↺</button>
-      <button id="view-mode" hidden>手动</button>
+      <button id="recenter" data-label="recenter" data-i18n="reset" hidden title="重新校准视角" aria-label="重新校准视角">校准</button>
+      <button id="dispense" data-i18n="hold" disabled>按住出料</button>
+      <button id="share" data-i18n="share" hidden aria-haspopup="dialog">保存与分享</button>
       <button id="finish">退出</button>
     </div>
-    <div class="home-options">
-      <span>
-        <svg viewBox="0 0 24 24"><path d="M9 16C4.8 15.5 2 14 2 12c0-2.4 4.5-4.4 10-4.4s10 2 10 4.4c0 1.6-2 3-5 3.7M6 12.8l3 3.3-3.6 2.5"/></svg>
-        拖动旋转 · 双指缩放
-      </span>
-    </div>
   </footer>
+  <dialog id="postcard" aria-labelledby="postcard-title">
+    <header>
+      <strong id="postcard-title" data-i18n="artwork">我的作品</strong>
+      <button id="close-card" data-label="close" aria-label="关闭预览">×</button>
+    </header>
+    <div id="formats" role="group" data-label="format" aria-label="作品格式" hidden>
+      <button id="photo-tab" data-i18n="imageTab" aria-pressed="true">图片</button>
+      <button id="movie" aria-pressed="false">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4.5v11l9-5.5z" fill="currentColor"/></svg>
+        <span>制作 10 秒影片</span>
+      </button>
+    </div>
+    <img alt="冰？冰冰冰！成品图和游戏二维码" aria-describedby="save-hint" hidden>
+    <video playsinline controls muted hidden data-label="video" aria-label="制作过程"></video>
+    <p id="save-hint" role="status"></p>
+    <div class="actions">
+      <a id="download-card" download hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+        <span>下载图片</span>
+      </a>
+      <button id="send-card" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V2M7 7l5-5 5 5M7 10H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2"/></svg>
+        <span>分享图片</span>
+      </button>
+    </div>
+    <progress id="movie-progress" max="100" aria-labelledby="save-hint" hidden></progress>
+  </dialog>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>
