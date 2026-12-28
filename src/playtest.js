@@ -50,7 +50,12 @@ export function setupPlaytest(search) {
   `)
   document.querySelector('.home-options').insertAdjacentHTML('beforeend',`
       <button id="wafer-open">威化实验</button>
+  `)
+  document.querySelector('#home').insertAdjacentHTML('beforeend',`
+    <div class="actions home-options">
+      <label>跟手铺料<input id="follow-toggle" type="checkbox" role="switch" autocomplete="off"></label>
       <label>落点俯视图<input id="trace-toggle" type="checkbox" role="switch" aria-controls="trace" autocomplete="off"></label>
+    </div>
   `)
   document.querySelector('body').insertAdjacentHTML('beforeend',`
   <dialog id="fallback">
@@ -62,6 +67,7 @@ export function setupPlaytest(search) {
 
   const status = document.querySelector('#status')
   const trail = createTrail()
+  const followToggle = document.querySelector('#follow-toggle')
   const traceToggle = document.querySelector('#trace-toggle')
   let showTrace
   const copy = document.querySelector('#copy')
@@ -93,6 +99,7 @@ export function setupPlaytest(search) {
   let flowMode, debugging = false, physical = true
   function selectFlow(button) {
     flowMode = button.dataset.flow
+    followToggle.disabled = !physical || flowMode!=='adaptive'
     for (const choice of flows) choice.setAttribute('aria-pressed', String(choice===button))
   }
   for (const button of flows) button.onclick = () => selectFlow(button)
@@ -100,6 +107,7 @@ export function setupPlaytest(search) {
   function selectCream(button) {
     physical = button.dataset.cream === 'physical'
     flowPanel.hidden = !debugging || !physical
+    followToggle.disabled = !physical || flowMode!=='adaptive'
     for (const choice of recipes) choice.setAttribute('aria-pressed', String(choice===button))
   }
   for (const button of recipes) button.onclick = () => selectCream(button)
@@ -181,6 +189,6 @@ export function setupPlaytest(search) {
     update(point,time) { if (showTrace) trail.update(point,time) },
     get algorithm() { return selected.dataset.algorithm },
     get physical() { return physical },
-    get flowMode() { return flowMode }
+    get flowMode() { return !followToggle.disabled && followToggle.checked ? 'follow' : flowMode }
   }
 }

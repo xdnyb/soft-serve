@@ -1,3 +1,5 @@
+import { petalFinish } from './petal-shape.js'
+
 // Static meshes have precomputed contact colours. Live surfaces use the
 // same lighting response without computing per-vertex occlusion each frame.
 export function milkShader(shader,mode,vertexColors=false) {
@@ -31,4 +33,24 @@ export function milkShader(shader,mode,vertexColors=false) {
       ` : ''}
       #include <opaque_fragment>
     `)
+}
+
+export function softRoughness(mode) {
+  return mode==='D' ? .24 : mode==='C' ? .36 : petalFinish.roughness
+}
+
+// Use the milk base without the older D strip reflection.
+export function softShader(shader,mode,vertexColors=false) {
+  milkShader(shader,'C',vertexColors)
+  shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',`
+    vec3 body = outgoingLight - totalSpecular;
+    float level = dot(body,vec3(.2126,.7152,.0722));
+    float cool = 1.0-smoothstep(.63,.82,level);
+    float creamGold = 1.0-smoothstep(.0,.108,abs(level-.765));
+    outgoingLight += body * (vec3(-.095,.002,.20)*cool + vec3(.042,.008,-.064)*creamGold);
+    ${mode==='B' ? '' : `
+      outgoingLight += reflectedLight.directSpecular * ${mode==='C' ? '4.0' : '8.0'};
+    `}
+    #include <opaque_fragment>
+  `)
 }

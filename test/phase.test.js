@@ -68,7 +68,7 @@ test('the relative landing keeps winding and reduces steady orbit angle error',(
   }
 })
 
-for (const mode of ['steady','natural','smooth','light','size']) test(mode+' suppresses a brief backtrack but follows a sustained reversal',()=>{
+for (const mode of ['steady','natural','smooth','light','size','brake']) test(mode+' suppresses a brief backtrack but follows a sustained reversal',()=>{
   for (const hz of [30,60,120]) for (const sign of [-1,1]) {
     const step = simulateTracker(trackingOptions(mode),hz)
     let p, back=0, reverse=0
@@ -85,7 +85,7 @@ for (const mode of ['steady','natural','smooth','light','size']) test(mode+' sup
       const lastTarget=step.target
       const angle=4.5*(5-i/hz)
       const q=step(Math.cos(angle),sign*Math.sin(angle))
-      if (mode==='smooth'||mode==='light'||mode==='size') assert.ok(step.target.distanceTo(lastTarget)*hz<12)
+      if (mode==='smooth'||mode==='light'||mode==='size'||mode==='brake') assert.ok(step.target.distanceTo(lastTarget)*hz<12)
       reverse-=sign*Math.atan2(p.cross(q),p.dot(q))
       p=q
     }
@@ -98,7 +98,7 @@ for (const mode of ['steady','natural','smooth','light','size']) test(mode+' sup
   }
 })
 
-for (const mode of ['steady','natural','smooth','light','size']) test(mode+' leaves straight strokes through the centre unchanged',()=>{
+for (const mode of ['steady','natural','smooth','light','size','brake']) test(mode+' leaves straight strokes through the centre unchanged',()=>{
   const original=simulate(), steady=simulateTracker(trackingOptions(mode),60)
   for (const [x,z] of [[1,0],[0,1],[1,-1]]) {
     for (let i=0;i<240;i++) {
@@ -272,5 +272,29 @@ test('light start only reduces lag on a confirmed early arc and converges to smo
       if (engaged && i<1.5*hz) lead=Math.max(lead,sign*Math.atan2(a.cross(b),a.dot(b)))
     }
     assert.ok(lead>.03 && lead<.25,JSON.stringify({hz,sign,lead}))
+  }
+})
+
+test('brake assist limits travel in the old direction through a physical reversal',()=>{
+  // Differentiate a 5 cm orbit including the tangential braking pulse.
+  for (const hz of [30,60,120]) for (const sign of [-1,1]) {
+    for (const period of [1.15,1.65,2.2]) for (const ramp of [.2,.45]) {
+      const step=simulateTracker(trackingOptions('brake'),hz)
+      let angle=0, previous, arc=0, overshoot=0
+      for (let i=-5*hz;i<=.4*hz;i++) {
+        const t=i/hz, u=Math.min(1,Math.max(0,t/ramp+.5))
+        const w=sign*2*Math.PI/period
+        const v=w*Math.cos(Math.PI*u), a=-w*Math.PI/ramp*Math.sin(Math.PI*u)
+        angle+=v/hz
+        const c=Math.cos(angle),s=Math.sin(angle)
+        const p=step(.05*(-v*v*c-a*s),.05*(-v*v*s+a*c))
+        if (t>0) {
+          arc+=sign*Math.atan2(previous.cross(p),previous.dot(p))
+          overshoot=Math.max(overshoot,arc)
+        }
+        previous=p
+      }
+      assert.ok(overshoot<.25 && arc<-.35,JSON.stringify({hz,sign,period,ramp,overshoot,arc}))
+    }
   }
 })

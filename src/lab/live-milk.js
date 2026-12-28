@@ -1,17 +1,24 @@
+import { applyGoldenWafer } from './wafer.js'
 import { smoothFinish } from './finish-edge.js'
-import { milkShader } from './milk-shader.js'
-import { livePetals } from './petal-shape.js'
+import { milkShader, softShader, softRoughness } from './milk-shader.js'
+import { livePetals, petalFinish } from './petal-shape.js'
 import { enableModelShadow } from './model-shadow.js'
 
 export function milkLook(refine,mode) {
-  return {...livePetals(refine),finishShader:shader=>milkShader(shader,mode()),finishKey:mode}
+  return {
+    ...livePetals(refine),
+    roughness:mode()==='D' ? softRoughness('D') : petalFinish.roughness,
+    finishShader:shader=>mode()==='D' ? softShader(shader,'D') : milkShader(shader,mode()),
+    finishKey:mode
+  }
 }
 
 export function liveMilk(view,tools,refine,draw) {
   const {renderer,lights,cone,shadow} = view
   shadow.visible = false
+  applyGoldenWafer(cone)
   const fit = enableModelShadow(renderer,lights,cone)
-  let mode = 'C', button, rate, current, start, frames
+  let mode = 'D', button, rate, current, start, frames
   let edges, applyEdge, highResolution = false
   function selectEdge(index) {
     applyEdge(index!==0)
@@ -31,15 +38,16 @@ export function liveMilk(view,tools,refine,draw) {
     button = document.createElement('button')
     button.id = 'live-milk'
     button.hidden = true
-    button.innerHTML = '<span>乳脂</span><small></small>'
-    button.setAttribute('aria-label','切换乳脂与原版材质')
+    button.innerHTML = '<span>亮泽</span><small></small>'
+    button.setAttribute('aria-label','切换亮泽与原版材质')
     button.setAttribute('aria-pressed','true')
     document.body.append(button)
     rate = button.lastElementChild
     button.onclick = ()=>{
-      mode = mode==='C' ? 'A' : 'C'
-      button.firstElementChild.textContent = mode==='C' ? '乳脂' : '原版'
-      button.setAttribute('aria-pressed',String(mode==='C'))
+      mode = mode==='D' ? 'A' : 'D'
+      button.firstElementChild.textContent = mode==='D' ? '亮泽' : '原版'
+      button.setAttribute('aria-pressed',String(mode==='D'))
+      current.material.roughness = softRoughness(mode)
       current.material.needsUpdate = true
       start = undefined
       rate.textContent = ''

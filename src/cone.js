@@ -60,7 +60,8 @@ function waferBody(joinSeam) {
   return geometry
 }
 
-export function createCone({joinSeam=false}={}) {
+export function createCone({joinSeam=false,thickInterior=false}={}) {
+  const ribWidth = thickInterior ? .082 : .038
   const cone = new THREE.Group()
   function add(geometry, colors, name='') {
     if (Array.isArray(colors)) {
@@ -133,18 +134,19 @@ export function createCone({joinSeam=false}={}) {
     mesh.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
     mesh.setIndex(indices)
     mesh.computeVertexNormals()
-    add(mesh)
+    add(mesh,undefined,'partitions')
   }
-  grid(-1.255, gridTop, .47, .62, .038, .20)
+  grid(-1.255, gridTop, .47, .62, ribWidth, .20)
 
   // Short radial braces around the inside of the bowl.
-  const braces = new THREE.InstancedMesh(new THREE.BoxGeometry(.038,.27,.112),
+  const braces = new THREE.InstancedMesh(new THREE.BoxGeometry(ribWidth,.27,.112),
     new THREE.MeshStandardMaterial({color: 0xe6a85c, roughness: .85}), 8)
   for (let i = 0; i < braces.count; i++) {
     const transform = new THREE.Matrix4().makeRotationY(i * 2 * Math.PI / braces.count)
     transform.multiply(new THREE.Matrix4().makeTranslation(0, .85, .867))
     braces.setMatrixAt(i, transform)
   }
+  braces.name = 'braces'
   cone.add(braces)
   return cone
 }

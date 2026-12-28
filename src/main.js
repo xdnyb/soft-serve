@@ -26,7 +26,7 @@ const local = import.meta.env.DEV || import.meta.env.MODE==='phone'
 const params = local ? new URLSearchParams(location.search) : null
 const studio = local && params.get('light')!=='0'
 function makeCone(joinSeam) {
-  const model = createCone({joinSeam})
+  const model = createCone({joinSeam,thickInterior:local})
   model.traverse(part => {
     if (part.isMesh) part.material.toneMapped = false
   })

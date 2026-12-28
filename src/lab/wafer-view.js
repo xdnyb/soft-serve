@@ -1,10 +1,10 @@
 import { Mesh } from 'three'
 import { coneScale, lipY } from './cone-contact.js'
 import { petalGeometry } from './petal-sample.js'
-import { creamFinish, creamTemperature } from './cream-finish.js'
+import { creamFinish, softCream } from './cream-finish.js'
 import { enableModelShadow } from './model-shadow.js'
 import { setupBenchmark } from './shadow-trial.js'
-import { waferModes, shapeModes, crustModes } from './wafer.js'
+import { waferModes, shapeModes, applyGoldenWafer } from './wafer.js'
 import './petal.css'
 
 export function showWafer(cup,controls,draw,view,sample) {
@@ -12,7 +12,7 @@ export function showWafer(cup,controls,draw,view,sample) {
   const shapes = crust || sample==='12'
   const {cone,lights,renderer,shadow} = view
   shadow.visible = false
-  const cream = new Mesh(petalGeometry('middle',true),creamFinish('C'))
+  const cream = new Mesh(petalGeometry('middle',true),crust ? softCream('A') : creamFinish('C'))
   cream.position.y = lipY
   cream.scale.setScalar(1/coneScale)
   cream.castShadow = cream.receiveShadow = true
@@ -20,15 +20,15 @@ export function showWafer(cup,controls,draw,view,sample) {
   enableModelShadow(renderer,lights,cone)
   let select
   if (crust) {
-    crustModes(cone,{colors:true})('D')
-    const finishes = {A:cream.material,B:creamTemperature('B'),C:creamTemperature('C'),D:creamTemperature('D')}
+    applyGoldenWafer(cone)
+    const finishes = {A:cream.material,B:softCream('B'),C:softCream('C'),D:softCream('D')}
     select = mode=>{ cream.material = finishes[mode] }
   } else select = shapes ? shapeModes(cone) : waferModes(cone)
-  const version = crust ? 'N16.13' : shapes ? 'N16.12b' : 'N16.11b'
-  const labels = crust ? ['A 上版','B 冷暗部','C 暖交界','D 冷暖'] : shapes ? ['A 细边','B 厚边','C 粗菱格'] : ['A 原版','B 素底','C 淡烤','D 气孔']
+  const version = crust ? 'N16.16' : shapes ? 'N16.12b' : 'N16.11b'
+  const labels = crust ? ['A 雪色','B 淡彩','C 柔光','D 亮泽'] : shapes ? ['A 细边','B 厚边','C 粗菱格'] : ['A 原版','B 素底','C 淡烤','D 气孔']
   const trial = shapes && !crust
     ? {modes:['A','B','C'],selected:'C',label:'测三档帧率'}
-    : {modes:['A','B','C','D'],selected:'D',label:'测四档帧率'}
+    : {modes:['A','B','C','D'],selected:crust ? 'C' : 'D',label:'测四档帧率'}
   const canvas = controls.domElement
   document.documentElement.lang = 'zh-CN'
   document.title = version+' · 威化实验'
@@ -40,7 +40,7 @@ export function showWafer(cup,controls,draw,view,sample) {
       <button>重置视角</button>
     </header>`)
   canvas.insertAdjacentHTML('afterend',`
-    <section class="petal-panel" aria-label="${crust ? '奶油冷暖对照' : '威化材质对照'}">
+    <section class="petal-panel" aria-label="${crust ? '奶油高光对照' : '威化材质对照'}">
       <p aria-live="polite"></p>
       <div class="petal-modes" role="group" aria-label="选择方案">
         ${labels.map(label=>`<button>${label}</button>`).join('')}
@@ -58,10 +58,10 @@ export function showWafer(cup,controls,draw,view,sample) {
     location.reload()
   }
   const notes = crust ? {
-    A:'乳脂原色 · 四档共用上版 D 甜筒',
-    B:'冷暗部 · 背光面加一点蓝',
-    C:'暖交界 · 向光面转入阴影时略偏暖',
-    D:'冷暖 · 奶油暗部微冷，明暗交界微暖'
+    A:'雪色 · 上版奶油，甜筒恢复金黄烘烤',
+    B:'淡彩 · 减淡蓝影和奶黄，柔化交界',
+    C:'柔光 · 看奶油凸起处柔和的反光',
+    D:'亮泽 · 转动观察更集中的小高光'
   } : shapes ? {
     A:'细边 · 原来的碗口、碗底和细菱格',
     B:'厚边 · 加厚碗口、碗底收边和底座',
@@ -88,7 +88,7 @@ export function showWafer(cup,controls,draw,view,sample) {
   buttons.forEach((b,i)=>{
     b.onclick = ()=>{
       trial.selected = trial.modes[i]
-      if (crust) peek.textContent = i===0 ? '按住看冷暖' : '按住看上版'
+      if (crust) peek.textContent = i===0 ? '按住看柔光' : '按住看上版'
       else if (shapes) peek.textContent = i===0 ? '按住看粗菱格' : '按住看细边'
       else peek.textContent = i<2 ? '按住看气孔' : '按住看上版'
       show(trial.selected)
@@ -103,7 +103,7 @@ export function showWafer(cup,controls,draw,view,sample) {
     if (!event.isPrimary || event.button!==0) return
     peek.setPointerCapture(event.pointerId)
     comparing = true
-    show(shapes ? (trial.selected==='A' ? (crust ? 'D' : 'C') : 'A') : ['C','D'].includes(trial.selected) ? 'old'+trial.selected : 'D')
+    show(shapes ? (trial.selected==='A' ? 'C' : 'A') : ['C','D'].includes(trial.selected) ? 'old'+trial.selected : 'D')
   }
   peek.onpointerup = peek.onpointercancel = peek.onlostpointercapture = restore
   window.addEventListener('blur',restore)

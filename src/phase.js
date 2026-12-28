@@ -8,13 +8,48 @@ const blend = (dt,tau) => 1-Math.exp(-dt/tau)
 // any single sample. Radius is measured independently, never prescribed.
 function createTurnFilter(smoothTurns) {
   const previous = new Vector2(), result = new Vector2()
+  const lastAccel = new Vector2()
+  let brake, recovery, retreat
   let speed, arc, phase, radius, direction, opposing, turning
   function reset() {
+    lastAccel.set(0,0)
+    brake = recovery = retreat = 0
     previous.set(0,0)
     arc = speed = 0
     turning = false
   }
-  function update(point,dt,confidence) {
+  function update(point,dt,confidence,accel) {
+    // A braking impulse in a turn can sweep the acceleration vector
+    // ahead of the actual hand. Track that vector separately from the
+    // integrated stroke, which may still be winding in the old direction.
+    if (accel) {
+      const sweep = Math.atan2(lastAccel.cross(accel),lastAccel.dot(accel))
+      const rising = accel.lengthSq()>lastAccel.lengthSq()
+      const valid = confidence>.15 && lastAccel.length()>.22 && accel.length()>.22
+      lastAccel.copy(accel)
+      if (!turning || !valid) brake = recovery = retreat = 0
+      else if (recovery>0) {
+        recovery -= dt
+        if (direction*sweep>0) phase += direction*Math.min(direction*sweep,6.5*dt)
+        previous.copy(point)
+        return result.set(Math.cos(phase)*radius,Math.sin(phase)*radius)
+      } else if (brake>0 || (rising && direction*sweep>dt*Math.max(6,1.6*Math.abs(speed)))) {
+        if (!brake) retreat = 0
+        brake += dt
+        retreat = Math.max(0,retreat-direction*sweep)
+        // Require a sustained reverse sweep (~23 degrees) before flipping.
+        // Time out on ordinary speed changes without forcing a reversal.
+        if (retreat>.40) {
+          direction = -direction
+          speed = direction*Math.abs(speed)
+          recovery = .34
+          opposing = brake = 0
+        } else if (brake>.62) brake = 0
+        else phase += speed*dt*Math.max(0,1-brake/.16)
+        previous.copy(point)
+        return result.set(Math.cos(phase)*radius,Math.sin(phase)*radius)
+      }
+    }
     const length = point.length()
     const change = Math.atan2(previous.cross(point),previous.dot(point))
     // A straight pass across the origin can flip the angle by pi. Require
@@ -68,7 +103,7 @@ function createTurnFilter(smoothTurns) {
 // For uniform circular motion a = -ω² p, so the relative landing (-p) points
 // along acceleration. Apply the same filters to X and Z. No prescribed
 // circle, frequency, winding direction or future sample is needed.
-export function createPhaseResponse(steady=false,natural=false,smoothTurns=false,lightStart=false,sizeControl=false) {
+export function createPhaseResponse(steady=false,natural=false,smoothTurns=false,lightStart=false,sizeControl=false,brakeAssist=false) {
   const turn = steady ? createTurnFilter(smoothTurns) : null
   const baseline = new Vector2(), smooth = new Vector2(), output = new Vector2()
   const goal = new Vector2(), arcPoint = new Vector2()
@@ -191,7 +226,7 @@ export function createPhaseResponse(steady=false,natural=false,smoothTurns=false
       * (1-MathUtils.smoothstep(smooth.length(),.16,.40)) * (1-mix) * (1-reach)
     const settling = startup*MathUtils.smoothstep(energy,.025,.1)*MathUtils.smoothstep(spread,.12,.4)
     const confidence = active && reach<.1 && mix<.1 ? handoff*weight : 0
-    const targetPoint = turn ? turn.update(goal,dt,confidence) : goal
+    const targetPoint = turn ? turn.update(goal,dt,confidence,brakeAssist ? accel : null) : goal
     if (sizeControl && turn) {
       // Compare the gain for r = |a| / ω² with the existing acceleration
       // gain. Map 5 cm of hand radius to ~0.65 scene units, compensating

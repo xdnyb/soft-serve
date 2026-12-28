@@ -176,3 +176,19 @@ test('N16.13 maps the wafer base and bevel in two dimensions through the centre'
   }
   assert.ok(centres>1)
 })
+
+test('thick interior doubles both rib widths without raising the floor or changing the outside',()=>{
+  const original = createCone()
+  const thick = createCone({thickInterior:true})
+  for (const name of ['partitions','braces']) {
+    const vertices = cone=>cone.getObjectByName(name).geometry.attributes.position
+    const before = vertices(original), after = vertices(thick)
+    const width = attr=>Math.abs(attr.getX(0)-attr.getX(4))
+    assert.ok(width(after)>=2*width(before))
+    for (let i=0;i<after.count;i++) assert.equal(after.getY(i),before.getY(i))
+  }
+  for (const name of ['grip','collar','lip','foot']) {
+    const positions = cone=>cone.getObjectByName(name).geometry.attributes.position.array
+    assert.deepEqual(positions(thick),positions(original))
+  }
+})

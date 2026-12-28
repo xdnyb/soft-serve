@@ -30,7 +30,7 @@ function peakSupport(model,strand,end) {
 
 export class ServingModel extends CreamLab {
   constructor(flowMode='original',{shortStart=true}={}) {
-    super('cone')
+    super('cone',Infinity)
     this.flowMode = flowMode
     if (flowMode==='low') this.settings.flow = 10
     this.initialGap = shortStart ? emptyClearance : clearance
@@ -45,6 +45,7 @@ export class ServingModel extends CreamLab {
     super.clear()
     this.caught = false
     this.travelSpeed = 0
+    this.stillTime = 0
     this.dwell = 0
     this.restCenter = null
     this.settling = 0
@@ -55,6 +56,7 @@ export class ServingModel extends CreamLab {
   release() {
     const s = this.active
     super.release()
+    this.stillTime = 0
     this.restCenter = null
     this.settling = 0
     this.dwell = 0
@@ -148,17 +150,37 @@ export class ServingModel extends CreamLab {
   }
 
   tick() {
-    if (this.flowMode==='adaptive' || this.flowMode==='dwell' || this.flowMode==='settle') {
+    const follow = this.flowMode==='follow'
+    const adaptive = follow || this.flowMode==='adaptive'
+    if (adaptive || this.flowMode==='dwell' || this.flowMode==='settle') {
       // The rim travels relative to the outlet, in cm/s. Average speed
       // (not direction) so a turn need not interrupt the feed.
       const speed = Math.min(14,this.target.distanceTo(this.plate)/step)
       this.travelSpeed = this.active
         ? MathUtils.lerp(this.travelSpeed,speed,1-Math.exp(-step/.23)) : 0
-      // Keep the original fold when stationary. Meter less on slow arcs,
+      // Keep full flow when stationary. Meter less on slow arcs,
       // increasing again on fast sweeps so the strand can keep up.
       const folding = defaults.flow-2.5*this.travelSpeed
       const laying = 5+this.travelSpeed
       this.settings.flow = MathUtils.clamp(Math.max(folding,laying),8.5,defaults.flow)
+      if (follow && this.active) {
+        // Preserve the fill. Once above the rim, limit excess strand length
+        // on slow arcs, allowing some slack for ridges and vertical rise.
+        const above = MathUtils.smoothstep(this.height,lipY-.25,lipY+.16)
+        const moving = MathUtils.smoothstep(this.travelSpeed,.55,1.8)
+        const feed = Math.max(5.7,Math.PI*radius**2*this.travelSpeed*1.32)
+        this.settings.flow = MathUtils.lerp(this.settings.flow,Math.min(this.settings.flow,feed),above*moving)
+      }
+      if (adaptive && this.active) {
+        // Vary the exit tangent, never the player's landing point. Unequal
+        // wavelengths break repetitive buckling and replay without random state.
+        const still = 1-MathUtils.smoothstep(this.travelSpeed,.45,1.45)
+        this.stillTime = MathUtils.clamp(this.stillTime+step*(4*still-3),0,1.8)
+        const bias = .095*still*MathUtils.smoothstep(this.stillTime,1.2,1.8)
+        const length = this.active.length
+        this.exitBias.x = bias*(Math.sin(length*1.43)+.45*Math.sin(length*.61))
+        this.exitBias.z = bias*(Math.sin(length*.93)+.45*Math.cos(length*2.21))
+      }
       if (this.flowMode==='settle') this.meterRest()
       if (this.flowMode==='dwell') {
         // Local experiment. Preserve the initial catch and short pauses.
@@ -200,7 +222,11 @@ export class ServingModel extends CreamLab {
     // Leave clearance above nearby folds, with a little room to return
     // over a higher shelf. Limit vertical speed to avoid lifting the pile.
     if (this.active && (this.caught || this.initialGap===clearance)) {
-      const gap = clearance+Math.max(0,near,high-1)
+      // Shorten the unsupported section while moving, keeping the
+      // existing lift speed limits and full clearance on a stationary hold.
+      const closer = follow ? MathUtils.smoothstep(this.travelSpeed,.55,1.8)*
+        MathUtils.lerp(1.1,.7,MathUtils.smoothstep(this.travelSpeed,3,4.5)) : 0
+      const gap = clearance-closer+Math.max(0,near,high-1)
       const change = gap-this.settings.gap
       if (Math.abs(change)>.1) this.settings.gap += MathUtils.clamp(change,-1.6*step,2.5*step)
     }
@@ -350,7 +376,6 @@ export function createPhysicalCream(flowMode,{deferFusion=false,deposited,look}=
     get height() { return deposited ? lipY+visibleHeight/coneScale : model.height },
     get contactY() { return model.contactY },
     get moving() { return dirty || model.moving },
-    get full() { return model.full },
     dispose() {
       mesh.removeFromParent()
       base.mesh.geometry.dispose()

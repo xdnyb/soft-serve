@@ -61,7 +61,9 @@ export function creamSurface(profile=defaultProfile) {
     scratch = new Float32Array(positions.array.length)
     geometry.setAttribute('position',positions)
     geometry.setAttribute('normal',new T.BufferAttribute(new Float32Array(positions.array.length),3))
-    indices = new T.BufferAttribute(new Uint16Array(rings*sides*6),1).setUsage(T.DynamicDrawUsage)
+    // Long servings can cross the 16-bit vertex range even on a single strand.
+    const Index = rings*sides>65535 ? Uint32Array : Uint16Array
+    indices = new T.BufferAttribute(new Index(rings*sides*6),1).setUsage(T.DynamicDrawUsage)
     geometry.setIndex(indices)
   }
   const flatUp = new T.Vector3()

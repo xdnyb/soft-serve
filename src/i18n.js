@@ -16,8 +16,6 @@ const strings = {
   recenter: ['重新校准视角','重新校準視角','Recalibrate view'],
   hold: ['按住出料','按住擠出','Hold to pour'],
   release: ['松开停止','放開停止','Lift to stop'],
-  full: ['已达上限','已達上限','Full'],
-  limit: ['已达上限，可完成制作或等掉落后再试','已達上限，可完成製作或等掉落後再試','Full. Finish now or wait for some to fall off.'],
   finish: ['完成','完成','Done'],
   restart: ['重新制作','重新製作','Start over'],
   inspect: ['单指拖动旋转，双指缩放','單指拖曳旋轉，雙指縮放','Drag to rotate, pinch to zoom'],

@@ -256,3 +256,9 @@ export function crustModes(cone,{colors=false}={}) {
     for (const mesh of meshes) mesh.material = materials[mode]
   }
 }
+
+// Install the same approved wafer once for the sample and the live serving.
+// Keep the existing meshes so shadows and the movie clone use the same parts.
+export function applyGoldenWafer(cone) {
+  crustModes(cone,{colors:true})('D')
+}

@@ -48,14 +48,10 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     }
   }
   let cream, track, timeout, last, owner, manual, ready, finished
-  let capped = false
-  function showCapacity() {
-    if (!ready) return
-    capped = !!cream.full
-    dispense.disabled = capped
-    dispense.textContent = capped ? t('full') : t('hold')
-    status.textContent = capped ? t('limit') :
-      manual ? t('manual') : t('aim')
+  function enableDispensing() {
+    dispense.disabled = false
+    dispense.textContent = t('hold')
+    status.textContent = manual ? t('manual') : t('aim')
   }
   const point = new Vector2()
   const display = new Vector2()
@@ -101,11 +97,11 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     take?.pause()
     owner = undefined
     delete dispense.dataset.held
-    dispense.textContent = capped ? t('full') : t('hold')
+    dispense.textContent = t('hold')
     draw()
   }
   function press(id) {
-    if (!ready || capped || finished || owner !== undefined) return
+    if (!ready || finished || owner !== undefined) return
     owner = id
     recording?.mark("down",performance.now())
     last = performance.now()
@@ -149,7 +145,7 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     recording?.mark("manual",performance.now())
     manual = ready = true
     point.set(0,0)
-    showCapacity()
+    enableDispensing()
   }
   function receive(event) {
     const now = performance.now()
@@ -184,7 +180,7 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     recording?.mark('ready',now)
     draw()
     ready = true
-    showCapacity()
+    enableDispensing()
   }
   function exit() {
     if (finished && reveal !== undefined) return
@@ -263,7 +259,6 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     focus = 0
     reveal = undefined
     lastFrame = undefined
-    capped = false
     dispense.textContent = t('hold')
     const experiment = (import.meta.env?.DEV || import.meta.env?.MODE==='phone') &&
       new URLSearchParams(location.search).get('still')
@@ -350,7 +345,6 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
       take?.pour(contact,seconds,held,frame,cream.height)
       last = time
       if (physical && held && !cream.pouring) release()
-      if (!!cream.full !== capped) showCapacity()
       if (cream.moving || owner !== undefined) draw()
     }
     if (physical) updateMilk?.(cream,time,held)

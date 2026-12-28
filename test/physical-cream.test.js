@@ -265,3 +265,85 @@ test('adaptive flow follows travel speed across update rates without thinning th
   low.advance(.5)
   assert.ok(Math.abs(low.volume-5)<1e-8)
 })
+
+test('game keeps feeding past the lab budget and can restart on the same cone',()=>{
+  const m = new ServingModel('adaptive')
+  const source = new Vector2()
+  m.press()
+  for (let i=0;i<20*60;i++) {
+    const angle = 2*Math.PI*i/90
+    m.move(source.set(.55*Math.cos(angle),.55*Math.sin(angle)),0)
+    m.advance(1/60)
+  }
+  assert.ok(m.active && !m.full)
+  assert.ok(m.active.nodes.length>limit)
+  assert.ok(m.exitBias.x===0 && m.exitBias.z===0)
+  const volume = m.volume
+  m.release()
+  m.press()
+  m.advance(.1)
+  assert.ok(m.volume>volume && m.active)
+})
+
+test('long pours use wide surface indices without wrapping back to the cone',()=>{
+  const m = new ServingModel()
+  m.press()
+  m.advance(.3)
+  const surface = creamSurface()
+  const strands = Array(200).fill(m.active)
+  surface.update(m,{strands,normals:false})
+  const {index,drawRange} = surface.mesh.geometry
+  assert.ok(index.array instanceof Uint32Array)
+  assert.ok(index.array[drawRange.count-1]>65535)
+  surface.mesh.geometry.dispose()
+  surface.mesh.material.dispose()
+})
+
+test('a long hold changes fold direction deterministically without moving the target',()=>{
+  const first = new ServingModel('adaptive'), replay = new ServingModel('adaptive')
+  for (const m of [first,replay]) {
+    m.press()
+    m.advance(4)
+    assert.ok(m.target.length()===0 && m.settings.flow===defaults.flow)
+    const nodes=m.active.nodes
+    const turns=[]
+    for (let i=1;i<nodes.length;i++) {
+      const a=nodes[i-1].p, b=nodes[i].p
+      if (a.y>0 && Math.hypot(a.x,a.z)>.25) turns.push(a.x*b.z-a.z*b.x)
+    }
+    assert.ok(turns.some(v=>v>.01) && turns.some(v=>v<-.01))
+  }
+  assert.deepEqual(first.active.nodes.map(n=>n.p),replay.active.nodes.map(n=>n.p))
+})
+
+test('follow pour preserves stationary folds and reduces backtracking on a slow arc',()=>{
+  function pour(mode,orbit) {
+    const m = new ServingModel(mode)
+    m.press()
+    const source = new Vector2()
+    for (let i=0;i<(orbit?480:180);i++) {
+      const a=i/60*2*Math.PI/2.2
+      if (orbit) m.move(source.set(.95/coneScale*Math.cos(a),.95/coneScale*Math.sin(a)),0)
+      m.advance(1/60)
+    }
+    return m
+  }
+  const still=pour('follow',false)
+  assert.deepEqual(still.active.nodes.map(n=>n.p),pour('adaptive',false).active.nodes.map(n=>n.p))
+  function backtracking(m) {
+    const nodes=m.active.nodes
+    let reverse=0, total=0
+    for (let i=1;i<nodes.length;i++) {
+      const a=nodes[i-1].p,b=nodes[i].p
+      if (a.y<0 || Math.hypot(a.x,a.z)<.25) continue
+      const angle=Math.atan2(a.x*b.z-a.z*b.x,a.x*b.x+a.z*b.z)
+      if (angle<-.02) reverse++
+      total++
+    }
+    assert.ok(total>10)
+    return reverse/total
+  }
+  const previous=pour('adaptive',true), follow=pour('follow',true)
+  assert.ok(follow.volume<previous.volume)
+  assert.ok(backtracking(follow)<backtracking(previous))
+})

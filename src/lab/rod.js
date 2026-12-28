@@ -484,7 +484,8 @@ function splitStrand(strand,index) {
 }
 
 export class CreamLab {
-  constructor(container='plate') {
+  constructor(container='plate',nodeLimit=limit) {
+    this.nodeLimit = nodeLimit
     this.container = container
     this.settings = {...defaults}
     this.clear()
@@ -499,6 +500,7 @@ export class CreamLab {
     this.active = null
     this.pending = null
     this.lipRemaining = 0
+    this.exitBias = {x:0,z:0}
     this.full = false
     this.nozzle = this.settings.gap
     this.up = new Vector3(0,1,0)
@@ -632,13 +634,32 @@ export class CreamLab {
         nodes.push(n)
       }
     }
-    // Bounded particle count. Cache potential collisions once per substep,
-    // excluding neighbors whose cross sections form the same continuous tube.
+    // On tall servings, skip whole stretches outside the contact distance.
+    // Keep the same pair order for the iterative solver and movie replay.
+    const block = 16
+    const bands = nodes.length>limit ? [] : null
+    if (bands) {
+      for (let i=0;i<nodes.length;i+=block) {
+        let low = Infinity, high = -Infinity
+        for (let j=i;j<Math.min(i+block,nodes.length);j++) {
+          low = Math.min(low,nodes[j].p.y)
+          high = Math.max(high,nodes[j].p.y)
+        }
+        bands.push(low-2,high+2)
+      }
+    }
     const pairs = []
     const compression = .825+.11*hard
     for (let i=0; i<nodes.length; i++) {
       const a = nodes[i]
       for (let j=0; j<i; j++) {
+        if (bands && j%block===0) {
+          const band = 2*j/block
+          if (a.p.y<bands[band] || a.p.y>bands[band+1]) {
+            j += block-1
+            continue
+          }
+        }
         const b = nodes[j]
         if (a.strand === b.strand && a.index-b.index < 4) continue
         if (a.p.distanceToSquared(b.p) < 4) pairs.push(a,b)
@@ -692,8 +713,8 @@ export class CreamLab {
         const depth = attached.feed
         // A small start-up deflection decays over the first few cm.
         // A perfectly fixed inclination locks successive folds in one plane.
-        const tiltX = cone ? .004+.028*Math.exp(-attached.length/2) : .012
-        const tiltZ = cone ? -.012 : .004
+        const tiltX = cone ? .004+.028*Math.exp(-attached.length/2)+this.exitBias.x : .012
+        const tiltZ = cone ? -.012+this.exitBias.z : .004
         tip.p.copy(outlet).addScaledVector(up,-depth)
         tip.p.x += tiltX*depth
         tip.p.z = tiltZ*depth
@@ -729,7 +750,7 @@ export class CreamLab {
       live -= strand.nodes.length
       this.strands.splice(i,1)
     }
-    this.full = live >= limit
+    this.full = live >= this.nodeLimit
     if (this.full) this.release()
   }
 }
