@@ -1,6 +1,7 @@
 import { Mesh } from 'three'
 import { coneScale, lipY } from './cone-contact.js'
 import { petalGeometry, petalMaterial } from './petal-sample.js'
+import { setupTrial } from './shadow-trial.js'
 import './petal.css'
 
 const firstPair = [
@@ -17,7 +18,7 @@ const shoulders = [
 
 export function showPetals(cup,controls,draw,compareWidth=false,lighting=null) {
   const variants = compareWidth ? shoulders : firstPair
-  const version = compareWidth ? 'N16.3' : 'N16.2'
+  const version = compareWidth ? 'N16.8' : 'N16.2'
   let folded = compareWidth
   const canvas = controls.domElement
   document.documentElement.lang = 'zh-CN'
@@ -33,28 +34,26 @@ export function showPetals(cup,controls,draw,compareWidth=false,lighting=null) {
     <section class="petal-panel" aria-label="奶油造型对照">
       ${lighting ? `<div class="petal-modes petal-light" role="group" aria-label="光照对照">
         <button>新版光照</button><button>旧版光照</button>
+        <button id="shadow-run">测四档帧率</button>
+      </div>
+      <div class="petal-modes finish-modes" role="group" aria-label="材质对照">
+        <button>A 原版</button><button>B 柔光</button><button>C 乳脂</button><button>D 湿润</button>
+      </div>
+      <div class="petal-modes shadow-modes" role="group" aria-label="阴影对照" hidden>
+        <button>A 模拟</button><button>B 地面</button><button>C 地面＋自阴影</button>
       </div>` : ''}
       <p aria-live="polite"></p>
-      <div class="petal-modes" role="group" aria-label="选择造型">
+      <div class="petal-modes petal-shapes" role="group" aria-label="选择造型">
         ${variants.map(v=>`<button>${v.label}</button>`).join('')}
       </div>
       <div class="petal-actions">
         <button id="petal-detail"></button>
         <button id="petal-compare"></button>
       </div>
-      <small>单指旋转 · 双指缩放${compareWidth ? '<button id="petal-path">换成三圈</button>' : ''}</small>
+      <small>${lighting ? '<button id="trial-switch">阴影实验</button>' : '单指旋转 · 双指缩放'}${compareWidth ? '<button id="petal-path">换成三圈</button>' : ''}</small>
     </section>`)
 
-  const buttons = document.querySelectorAll('.petal-modes:not(.petal-light) button')
-  if (lighting) {
-    const choices = document.querySelectorAll('.petal-light button')
-    function choose(studio) {
-      choices.forEach((button,i)=>button.setAttribute('aria-pressed',String(studio===(i===0))))
-      lighting.select(studio)
-    }
-    choices.forEach((button,i)=>{ button.onclick = ()=>choose(i===0) })
-    choose(lighting.studio)
-  }
+  const buttons = document.querySelectorAll('.petal-shapes button')
   const hint = document.querySelector('.petal-panel p')
   const detail = document.querySelector('#petal-detail')
   const peek = document.querySelector('#petal-compare')
@@ -69,6 +68,7 @@ export function showPetals(cup,controls,draw,compareWidth=false,lighting=null) {
   cream.scale.setScalar(1/coneScale)
   cream.position.y = lipY
   cup.add(cream)
+  const trialHint = lighting && setupTrial(cup,cream,controls,lighting,draw,hint)
 
   function display() {
     // Both endpoints compare against the middle option.
@@ -76,7 +76,7 @@ export function showPetals(cup,controls,draw,compareWidth=false,lighting=null) {
     const active = comparing ? adjacent : selected
     cream.geometry = geometry(variants[active].mode)
     buttons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===active)))
-    hint.textContent = lighting && active===1 ? '左右转动甜筒，看看哪版的明暗更自然。' : variants[active].hint
+    hint.textContent = lighting ? trialHint() : variants[active].hint
     const label = variants[adjacent].label.split(' ')[0]
     peek.textContent = comparing ? '松开返回' : '按住看 '+label
     draw()

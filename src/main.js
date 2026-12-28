@@ -1,3 +1,5 @@
+import { liveMilk } from './lab/live-milk.js'
+import { enableModelShadow } from './lab/model-shadow.js'
 import { createTake } from './replay.js'
 import { setupLanguage } from './i18n.js'
 import { setupServing } from './serve.js'
@@ -58,12 +60,13 @@ function reset() {
   controls.enableDamping = true
 }
 
-let frame
+let frame, sampleStep
 function requestDraw() {
   frame ??= requestAnimationFrame(time => {
     frame = undefined
     controls.enabled = updateServing(camera, time)
     canvas.classList.toggle('inspectable', controls.enabled)
+    sampleStep?.(time)
     if (controls.enabled) controls.update()
     aimLights?.(camera)
     renderer.render(scene, camera)
@@ -73,7 +76,10 @@ function resize() {
   const { clientWidth: width, clientHeight: height } = canvas
   // Safari may temporarily collapse the viewport while previewing a file.
   if (!width || !height) return
-  const ratio = Math.min(devicePixelRatio, 2)
+  const baseline = Math.min(devicePixelRatio,2)
+  const ratio = milk?.highResolution
+    ? Math.max(baseline,Math.min(3,Math.max(devicePixelRatio,2.5),Math.sqrt(3600000/(width*height))))
+    : baseline
   if (canvas.width !== Math.floor(width*ratio) || canvas.height !== Math.floor(height*ratio)
       || renderer.getPixelRatio() !== ratio) {
     renderer.setDrawingBufferSize(width, height, ratio)
@@ -90,12 +96,19 @@ const ball = new THREE.Mesh(
 )
 ball.visible = false
 cup.add(ball)
-const sample = params?.get('n16')
-const appearance = sample==='1' || sample==='2' || sample==='3'
+const sample = local && history.state?.wafer ? 'crust' : params?.get('n16')
+const wafer = sample==='crust' || sample==='11' || sample==='12'
+const appearance = wafer || sample==='1' || sample==='2' || sample==='3'
 const tools = local && !appearance ? setupPlaytest(location.search) : null
-const look = local && params.get('petal')!=='0' ? ()=>livePetals(params.get('edges')!=='0') : undefined
+const shadow = createShadow()
+cup.add(shadow)
+const petals = local && !appearance && params.get('petal')!=='0'
+const refine = petals && params.get('edges')!=='0'
+const milk = studio && petals && params.get('milk')!=='0'
+  ? liveMilk({renderer,lights,cone,shadow,resize},tools,refine,requestDraw) : null
+const look = milk?.look ?? (petals ? ()=>livePetals(refine) : undefined)
 const take = createTake()
-const updateServing = appearance ? ()=>true : setupServing(cup, controls, requestDraw, reset, ball, tools, take, look)
+const updateServing = appearance ? ()=>true : setupServing(cup, controls, requestDraw, reset, ball, tools, take, look, milk?.update)
 // The 100dvh layout can settle after pageshow without a window resize.
 new ResizeObserver(resize).observe(canvas)
 window.addEventListener('resize', resize)
@@ -137,22 +150,22 @@ function createShadow(centered=studio) {
   shadow.position.y = -1.409
   return shadow
 }
-const shadow = createShadow()
-cup.add(shadow)
 if (appearance) {
   document.querySelector('footer').hidden = true
   document.querySelector('h1').hidden = true
   document.querySelector('#language').hidden = true
-  const loadView = sample!=='1'
+  const loadView = wafer ? import('./lab/wafer-view.js').then(m=>m.showWafer) : sample!=='1'
     ? import('./lab/petal-view.js').then(m=>m.showPetals)
     : import('./lab/appearance-view.js').then(m=>m.showAppearance)
   loadView.then(show=>{
     const compare = sample==='3'
-    show(cup,controls,requestDraw,compare,compare ? lightComparison() : null)
+    if (wafer) show(cup,controls,requestDraw,{renderer,cone,lights,shadow,animate},sample)
+    else show(cup,controls,requestDraw,compare,compare ? lightComparison() : null)
     resize()
   })
 } else {
-  setupShare({renderer, scene, camera, cup, shadow, cone, take, setupLights, aimLights})
+  setupShare({renderer, scene, camera, cup, shadow, cone, take, setupLights, aimLights,
+    modelShadows:milk ? enableModelShadow : null})
 }
 
 // Only the static comparison page needs both versions of the wafer and shadow.
@@ -171,5 +184,13 @@ function lightComparison() {
     requestDraw()
   }
   select(studio)
-  return {studio,select}
+  return {
+    studio, select, renderer, lights, alternate, shadow, otherShadow,
+    animate
+  }
+}
+
+function animate(step) {
+  sampleStep = step
+  requestDraw()
 }

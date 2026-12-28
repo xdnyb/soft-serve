@@ -10,7 +10,7 @@ import { createPhysicalCream } from './physical-cream.js'
 
 const straightenMs = 720
 
-export function setupServing(cup, controls, draw, reset, ball, tools, take, look) {
+export function setupServing(cup, controls, draw, reset, ball, tools, take, look, updateMilk) {
   const start = document.querySelector('#trial')
   const title = document.querySelector('h1')
   const footer = document.querySelector('footer')
@@ -217,6 +217,7 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     take?.reset()
     cream.dispose()
     cream = null
+    updateMilk?.(null)
     panel.hidden = true
     controls.maxDistance = defaultMaxDistance
     home.hidden = false
@@ -317,7 +318,11 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     if (!cream) return false
     const dt = lastFrame === undefined ? 16 : time-lastFrame
     lastFrame = time
-    if (finished) return updateResult(camera,dt)
+    if (finished) {
+      const inspect = updateResult(camera,dt)
+      if (physical) updateMilk?.(cream,time,false,inspect)
+      return inspect
+    }
     const circling = !manual && ready && track?.circling
     focus = followHeight(focus,cream.contactY,dt)
     controls.target.y = focus
@@ -348,6 +353,7 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
       if (!!cream.full !== capped) showCapacity()
       if (cream.moving || owner !== undefined) draw()
     }
+    if (physical) updateMilk?.(cream,time,held)
     recording?.frame(time,manual,ready,owner !== undefined,point,follow ? display : point,
       yaw,camera.rotation.x,contact,cream.height)
     return false

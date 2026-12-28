@@ -49,6 +49,7 @@ export function setupPlaytest(search) {
       <button id="copy" hidden>复制轨迹</button>
   `)
   document.querySelector('.home-options').insertAdjacentHTML('beforeend',`
+      <button id="wafer-open">威化实验</button>
       <label>落点俯视图<input id="trace-toggle" type="checkbox" role="switch" aria-controls="trace" autocomplete="off"></label>
   `)
   document.querySelector('body').insertAdjacentHTML('beforeend',`
@@ -120,6 +121,11 @@ export function setupPlaytest(search) {
       selectCream(recipes[0])
       selectFlow(flows[0])
     }
+  }
+
+  document.querySelector('#wafer-open').onclick = ()=>{
+    history.replaceState({wafer:true},'','./')
+    location.reload()
   }
 
   const lab = document.querySelector('#lab-open')

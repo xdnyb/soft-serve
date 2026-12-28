@@ -32,7 +32,8 @@ export async function createMovie(view,signal,progress) {
   try {
     const play = view.take.playback(cream)
     const scene = new Scene(), cup = new Group()
-    cup.add(view.cone.clone(),view.shadow.clone(),cream.mesh)
+    const cone = view.cone.clone()
+    cup.add(cone,view.shadow.clone(),cream.mesh)
     scene.add(cup)
     const aimLights = view.setupLights(scene)
     const camera = new OrthographicCamera()
@@ -40,6 +41,7 @@ export async function createMovie(view,signal,progress) {
     const soften = physical && (import.meta.env.DEV || import.meta.env.MODE==='phone') &&
       new URLSearchParams(location.search).get('soft')==='1' ? softFocus(width,rows) : null
     renderer = new WebGLRenderer({antialias:true})
+    const fit = view.modelShadows?.(renderer,scene,cone)
     renderer.setSize(width,rows,false)
     renderer.setClearColor(0xffffff)
     renderer.toneMapping = view.renderer.toneMapping
@@ -52,6 +54,7 @@ export async function createMovie(view,signal,progress) {
       frame(cream.height,turn)
       aimLights?.(camera)
       cream.fuse?.()
+      fit?.(cream.height)
       renderer.render(scene,camera)
       if (renderer.getContext().isContextLost()) throw new Error('Lost video rendering context')
       ctx.drawImage(renderer.domElement,0,0)

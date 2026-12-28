@@ -1,4 +1,4 @@
-import { Group, MathUtils, Mesh, Vector2, Vector3 } from 'three'
+import { Group, MathUtils, Mesh, MeshDepthMaterial, Vector2, Vector3 } from 'three'
 import { gripY, localLanding } from './dispenser.js'
 import { CreamLab, defaults, radius, step } from './lab/rod.js'
 import { coneRadius, coneScale, lipY } from './lab/cone-contact.js'
@@ -210,9 +210,7 @@ export class ServingModel extends CreamLab {
 // A broad turn can bring a missed stream back into view from behind.
 // Keep the near overhangs solid. Coverage instead of alpha blending lets
 // the opaque folds behind a fading spill pass the depth test.
-function spillFade(material) {
-  const fade = new Vector3(0,0,1)
-  material.alphaToCoverage = true
+function spillFade(material,fade,finish) {
   material.onBeforeCompile = shader => {
     shader.uniforms.spill = {value:fade}
     shader.vertexShader = 'uniform vec3 spill; varying float vPourAlpha;\n'+
@@ -222,6 +220,15 @@ function spillFade(material) {
         float outside = smoothstep(edge - 1.1, edge, length(position.xz - spill.xy));
         vPourAlpha = mix(1.0, spill.z, outside);
       `)
+    finish?.(shader)
+    if (material.isMeshDepthMaterial) {
+      shader.fragmentShader = 'varying float vPourAlpha;\n'+
+        shader.fragmentShader.replace('#include <clipping_planes_fragment>', `
+          #include <clipping_planes_fragment>
+          if (vPourAlpha < .5) discard;
+        `)
+      return
+    }
     shader.fragmentShader = 'varying float vPourAlpha;\n'+
       shader.fragmentShader.replace('#include <opaque_fragment>', `
         if (vPourAlpha < 0.001) discard;
@@ -229,7 +236,6 @@ function spillFade(material) {
         gl_FragColor.a *= vPourAlpha;
       `)
   }
-  return fade
 }
 
 export function createPhysicalCream(flowMode,{deferFusion=false,deposited,look}={}) {
@@ -243,9 +249,18 @@ export function createPhysicalCream(flowMode,{deferFusion=false,deposited,look}=
   // Broader highlights on both the extruded strand and its fused surface.
   material.roughness = style?.roughness ?? .62
   material.color.setHex(style?.color ?? 0xfff6e8)
-  const fade = spillFade(material)
+  const fade = new Vector3(0,0,1)
+  material.alphaToCoverage = true
+  spillFade(material,fade,style?.finishShader)
   const fused = new Mesh(shell.geometry,material)
   fused.frustumCulled = false
+  if (style?.finishShader) {
+    material.customProgramCacheKey = style.finishKey
+    const depth = new MeshDepthMaterial()
+    spillFade(depth,fade)
+    base.mesh.customDepthMaterial = fused.customDepthMaterial = depth
+    fused.castShadow = fused.receiveShadow = true
+  }
   mesh.scale.setScalar(1/coneScale)
   mesh.add(base.mesh,fused)
   mesh.visible = false
@@ -303,7 +318,8 @@ export function createPhysicalCream(flowMode,{deferFusion=false,deposited,look}=
   }
 
   return {
-    mesh, pause, fuse,
+    mesh, material, pause, fuse,
+    get settledSurface() { return mesh.visible && fused.visible && !this.moving ? fused.geometry : null },
     step(contact,dt,held,frame) {
       // Looking around after cutoff must not keep waking the deposit.
       // Still solve gravity, the relaxing peak and any falling pieces.
@@ -339,6 +355,7 @@ export function createPhysicalCream(flowMode,{deferFusion=false,deposited,look}=
       mesh.removeFromParent()
       base.mesh.geometry.dispose()
       shell.geometry.dispose()
+      fused.customDepthMaterial?.dispose()
       material.dispose()
     }
   }

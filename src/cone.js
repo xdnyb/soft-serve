@@ -62,7 +62,7 @@ function waferBody(joinSeam) {
 
 export function createCone({joinSeam=false}={}) {
   const cone = new THREE.Group()
-  function add(geometry, colors) {
+  function add(geometry, colors, name='') {
     if (Array.isArray(colors)) {
       const palette = colors.map(color => new THREE.Color(color))
       const rgb = []
@@ -86,22 +86,24 @@ export function createCone({joinSeam=false}={}) {
         float crumb = fract((grain.x + grain.y) * grain.z) - .5;
         diffuseColor.rgb *= vec3(.99,1.09,1.30) * (1.0 + .22 * crumb);`)
     }
-    cone.add(new THREE.Mesh(geometry, material))
+    const part = new THREE.Mesh(geometry,material)
+    part.name = name
+    cone.add(part)
   }
-  function turn(profile, colors) {
-    add(new THREE.LatheGeometry(profile.map(p => new THREE.Vector2(...p)), 128), colors)
+  function turn(profile, colors, name) {
+    add(new THREE.LatheGeometry(profile.map(p => new THREE.Vector2(...p)), 128), colors, name)
   }
 
-  add(waferBody(joinSeam))
+  add(waferBody(joinSeam),undefined,'grip')
   // Flat base with a small bevel at the outer edge.
   turn([[0,-1.408],[.51,-1.408],[.522,-1.408],[.53,-1.398],
-    [.552,-1.14],[.582,-1.12],[.582,-1.112],[.54,-1.11]], 0xefba74)
+    [.552,-1.14],[.582,-1.12],[.582,-1.112],[.54,-1.11]], 0xefba74,'foot')
 
   // Rounded bowl, narrow collar and a thin lip that flares outwards.
   turn(collar,
     ['#c28742','#edb668','#ffda93','#ffd18a','#f5bf74','#e2a255',
-     '#e4a65b','#efb568','#f5bd73','#faca81','#ffda93','#eeb164'])
-  turn(lip, 0xffcf83)
+     '#e4a65b','#efb568','#f5bd73','#faca81','#ffda93','#eeb164'],'collar')
+  turn(lip,0xffcf83,'lip')
   turn(bowl,
     ['#efb56e','#dda256','#c89046','#b57a37','#a96932','#985622','#51250e','#41200e'])
 

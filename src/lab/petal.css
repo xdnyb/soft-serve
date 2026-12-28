@@ -79,7 +79,7 @@ body.petals {
 }
 #petal-compare:active { background: var(--caramel-pressed); }
 .petal-panel small { font-size: 12px; color: #826653; }
-#petal-path {
+#trial-switch, #petal-path {
   display: inline-flex;
   width: auto;
   height: 40px;
@@ -88,3 +88,29 @@ body.petals {
   font-size: 14px;
 }
 .petal-light { margin-bottom: 8px; }
+.shadow-modes { grid-template-columns: 1fr 1fr 1.45fr; }
+#shadow-run { background: var(--caramel); color: white; }
+.petals:has(.shadow-modes) .petal-panel p {
+  margin: 6px 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-height: 760px) {
+  .petal-panel:has(.shadow-modes) .petal-modes button { height: 36px; }
+  .petal-panel:has(.shadow-modes) .petal-actions { margin: 5px 0; }
+  .petal-panel:has(.shadow-modes) .petal-actions button { height: 40px; }
+}
+
+.petal-modes[hidden] { display: none; }
+
+.wafer #shadow-run {
+  display: inline-flex;
+  width: auto;
+  padding: 0 12px;
+  margin-left: 12px;
+  color: var(--caramel-pressed);
+  background: transparent;
+}
+.wafer .petal-panel p { font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.wafer .petal-actions:has(#wafer-bottom) { grid-template-columns: 1fr 1fr 1.45fr; }
