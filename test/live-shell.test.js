@@ -75,6 +75,24 @@ test('live C stays registered to the plate and falls back on an oversized grid',
   assert.equal(shell.geometry.drawRange.count,0)
 })
 
+test('an oversized detail pass retains the live fused mesh and can return to motion',()=>{
+  const {lab,base,surface} = setup()
+  lab.press()
+  lab.advance(1.2)
+  lab.release()
+  lab.advance(2)
+  surface.update(lab)
+  const shell = liveShell({cell:.135,samples:2,restCell:.005})
+  assert.ok(shell.update(base,lab.plate))
+  const count = shell.geometry.drawRange.count
+  assert.ok(count>0)
+  assert.ok(shell.update(base,lab.plate,false,true))
+  assert.equal(shell.geometry.drawRange.count,count)
+  assert.ok(shell.update(base,lab.plate))
+  assert.equal(shell.geometry.drawRange.count,count)
+  shell.geometry.dispose()
+})
+
 test('live C drops detached material without leaving a column below the rim',()=>{
   const {lab,render} = setup()
   lab.press()

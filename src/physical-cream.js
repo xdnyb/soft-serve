@@ -45,6 +45,9 @@ export class ServingModel extends CreamLab {
     super.clear()
     this.caught = false
     this.travelSpeed = 0
+    this.dwell = 0
+    this.restCenter = null
+    this.settling = 0
     this.height = 0
     this.contactY = null
   }
@@ -52,6 +55,9 @@ export class ServingModel extends CreamLab {
   release() {
     const s = this.active
     super.release()
+    this.restCenter = null
+    this.settling = 0
+    this.dwell = 0
     // Keep the ordinary cut for taps, misses and torn-off streams.
     if (s?.finish && s.nodes.length>=6 && s.neck==null &&
         s.nodes.some(n=>n.contact || n.neighbors.size)) {
@@ -97,11 +103,20 @@ export class ServingModel extends CreamLab {
   // The game moves the viewpoint around the grip. The lab moves a vessel
   // under a stationary source, in cm, with zero at the rim. Use the rim
   // intersection only once, even when the live landing is several layers up.
-  move(source,roll) {
+  move(source,roll,carry=false) {
     localLanding(source,roll,lipY,this.rim)
     this.target.set(-this.rim.x*coneScale,0,-this.rim.y*coneScale)
     this.up.set(Math.sin(roll),Math.cos(roll),0)
-    if (!this.strands.length) this.plate.copy(this.target)
+    if (carry) {
+      // Resume at the current hand position without dragging the old
+      // deposit across the wafer to catch up with the hidden outlet.
+      const shift = new Vector3().subVectors(this.target,this.plate)
+      for (const s of this.strands) for (const n of s.nodes) {
+        n.p.add(shift)
+        n.old.add(shift)
+      }
+    }
+    if (carry || !this.strands.length) this.plate.copy(this.target)
   }
 
   // Interpolate between display frames so the solver sees a steady hand
@@ -119,8 +134,21 @@ export class ServingModel extends CreamLab {
     return ticks
   }
 
+  // Measure excursion from a slowly following center, not the path length
+  // of tiny back-and-forth hand motions. Units here are cm at the rim.
+  meterRest() {
+    if (!this.active) return
+    this.restCenter ??= this.target.clone()
+    const travel = this.target.distanceTo(this.restCenter)
+    this.restCenter.lerp(this.target,1-Math.exp(-step/.32))
+    const moving = MathUtils.smoothstep(travel,.14,.38)
+    this.dwell = MathUtils.clamp(this.dwell+step*(1-8*moving),0,2.5)
+    this.settling = MathUtils.smoothstep(this.dwell,1.2,2.5)*(1-moving)
+    this.settings.flow = MathUtils.lerp(this.settings.flow,3.2,this.settling)
+  }
+
   tick() {
-    if (this.flowMode==='adaptive') {
+    if (this.flowMode==='adaptive' || this.flowMode==='dwell' || this.flowMode==='settle') {
       // The rim travels relative to the outlet, in cm/s. Average speed
       // (not direction) so a turn need not interrupt the feed.
       const speed = Math.min(14,this.target.distanceTo(this.plate)/step)
@@ -131,6 +159,15 @@ export class ServingModel extends CreamLab {
       const folding = defaults.flow-2.5*this.travelSpeed
       const laying = 5+this.travelSpeed
       this.settings.flow = MathUtils.clamp(Math.max(folding,laying),8.5,defaults.flow)
+      if (this.flowMode==='settle') this.meterRest()
+      if (this.flowMode==='dwell') {
+        // Local experiment. Preserve the initial catch and short pauses.
+        // Only sustained low travel eases the flow. Restore it on a sweep.
+        const moving = MathUtils.smoothstep(this.travelSpeed,.65,1.8)
+        this.dwell = this.active ? MathUtils.clamp(this.dwell+step*(1-7*moving),0,2.5) : 0
+        const ease = MathUtils.smoothstep(this.dwell,1.2,2.5)*(1-moving)
+        this.settings.flow = MathUtils.lerp(this.settings.flow,2.2,ease)
+      }
     }
     super.tick()
     let high = -Infinity, near = -Infinity
@@ -195,16 +232,17 @@ function spillFade(material) {
   return fade
 }
 
-export function createPhysicalCream(flowMode,{deferFusion=false,deposited}={}) {
+export function createPhysicalCream(flowMode,{deferFusion=false,deposited,look}={}) {
   const model = new ServingModel(flowMode)
   const mesh = new Group()
-  // Spend fewer sub-rays on the larger game view. Keep the same grid
-  // throughout a serving so the ridges don't change as the pile grows.
-  const base = creamSurface(), shell = liveShell({cell:.135,samples:2})
+  // Reserve extra detail for the last update after all movement stops.
+  const style = look?.()
+  const base = creamSurface(style?.profile)
+  const shell = liveShell({cell:.135,samples:2,restCell:style?.restCell})
   const material = base.mesh.material
   // Broader highlights on both the extruded strand and its fused surface.
-  material.roughness = .62
-  material.color.setHex(0xfff6e8)
+  material.roughness = style?.roughness ?? .62
+  material.color.setHex(style?.color ?? 0xfff6e8)
   const fade = spillFade(material)
   const fused = new Mesh(shell.geometry,material)
   fused.frustumCulled = false
@@ -212,7 +250,7 @@ export function createPhysicalCream(flowMode,{deferFusion=false,deposited}={}) {
   mesh.add(base.mesh,fused)
   mesh.visible = false
   const source = new Vector2()
-  let dirty = false, extension = 0, needsFusion = false
+  let dirty = false, extension = 0, needsFusion = false, inspecting = false
   let visible, visibleHeight = 0
   function pause() {
     if (model.active) {
@@ -239,7 +277,7 @@ export function createPhysicalCream(flowMode,{deferFusion=false,deposited}={}) {
     const reach = Math.max(fadeEnd,model.plate.length()-1.5)+2*radius
     const strands = fade.z ? model.strands : model.strands.filter(s=>s.nodes.some(({p})=>
       (p.x-model.plate.x)**2+(p.z-model.plate.z)**2<reach*reach))
-    base.update(model,{extension,normals:false,strands})
+    base.update(model,{extension,normals:false,strands,shape:deposited ? undefined : style?.form})
     if (deposited) {
       visible = deposited(strands,ticks*step)
       visibleHeight = 0
@@ -257,9 +295,9 @@ export function createPhysicalCream(flowMode,{deferFusion=false,deposited}={}) {
   function fuse() {
     if (!needsFusion) return
     needsFusion = false
-    if (visible) base.update(model,{strands:visible,normals:false,readOnly:true})
+    if (visible) base.update(model,{strands:visible,normals:false,readOnly:true,shape:style?.form})
     mesh.visible = base.mesh.visible
-    fused.visible = mesh.visible && shell.update(base.mesh.geometry,model.plate,true)
+    fused.visible = mesh.visible && shell.update(base.mesh.geometry,model.plate,true,!!style?.restCell && !model.moving)
     if (fused.visible) base.mesh.visible = false
     else if (mesh.visible) base.mesh.geometry.computeVertexNormals()
   }
@@ -267,7 +305,17 @@ export function createPhysicalCream(flowMode,{deferFusion=false,deposited}={}) {
   return {
     mesh, pause, fuse,
     step(contact,dt,held,frame) {
-      model.move(source.set(frame.sourceX,contact.y),frame.roll)
+      // Looking around after cutoff must not keep waking the deposit.
+      // Still solve gravity, the relaxing peak and any falling pieces.
+      if (style?.restCell && !held && model.caught && !model.active && !model.pending &&
+          !model.strands.some(s=>s.finish?.pinch<1)) {
+        inspecting = true
+        model.target.copy(model.plate)
+        model.up.set(Math.sin(frame.roll),Math.cos(frame.roll),0)
+      } else {
+        model.move(source.set(frame.sourceX,contact.y),frame.roll,inspecting)
+        inspecting = false
+      }
       if (held) model.press()
       else pause()
       update(dt,frame)
@@ -275,6 +323,11 @@ export function createPhysicalCream(flowMode,{deferFusion=false,deposited}={}) {
     settle(dt,roll) {
       model.up.set(Math.sin(roll),Math.cos(roll),0)
       update(dt)
+    },
+    get growingEnd() {
+      if (!model.active) return
+      const laid = visible?.find(s=>s.nodes[0]?.strand===model.active)
+      return laid?.nodes.at(-1)?.p
     },
     get pouring() { return !!model.active },
     get started() { return model.volume>0 },

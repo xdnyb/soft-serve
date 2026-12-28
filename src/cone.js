@@ -24,7 +24,7 @@ export function wallRadius(y,inset=.008) {
 }
 
 // Opposite helical ribs cross to form diamonds on the tapered handle.
-function waferBody() {
+function waferBody(joinSeam) {
   const columns = 10
   const rows = 3.5
   const geometry = new THREE.PlaneGeometry(1, 1, columns * 20, rows * 20)
@@ -43,11 +43,24 @@ function waferBody() {
     base.clone().lerp(edge, relief).multiplyScalar(1 - .34*v**14).toArray(colors, i*3)
   }
   geometry.computeVertexNormals()
+  if (joinSeam) {
+    // The plane wraps around the handle. Its two UV endpoints share one
+    // position but would otherwise each see only half the adjoining faces.
+    const {normal} = geometry.attributes
+    const stride = geometry.parameters.widthSegments+1
+    const left = new THREE.Vector3(), right = new THREE.Vector3()
+    for (let first=0;first<position.count;first+=stride) {
+      const last = first+stride-1
+      left.fromBufferAttribute(normal,first).add(right.fromBufferAttribute(normal,last)).normalize()
+      normal.setXYZ(first,left.x,left.y,left.z)
+      normal.setXYZ(last,left.x,left.y,left.z)
+    }
+  }
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
   return geometry
 }
 
-export function createCone() {
+export function createCone({joinSeam=false}={}) {
   const cone = new THREE.Group()
   function add(geometry, colors) {
     if (Array.isArray(colors)) {
@@ -79,7 +92,7 @@ export function createCone() {
     add(new THREE.LatheGeometry(profile.map(p => new THREE.Vector2(...p)), 128), colors)
   }
 
-  add(waferBody())
+  add(waferBody(joinSeam))
   // Flat base with a small bevel at the outer edge.
   turn([[0,-1.408],[.51,-1.408],[.522,-1.408],[.53,-1.398],
     [.552,-1.14],[.582,-1.12],[.582,-1.112],[.54,-1.11]], 0xefba74)

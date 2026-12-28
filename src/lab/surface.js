@@ -3,7 +3,7 @@ import { breakRatio, plateRadius, plateThickness, radius } from './rod.js'
 import { fitCone } from './cone-contact.js'
 
 export const sides = 36
-const profile = Array.from({length:sides}, (_,i) => {
+export const defaultProfile = Array.from({length:sides}, (_,i) => {
   const a = 2*Math.PI*i/sides
   const r = 1 + .105*Math.cos(6*a) + .018*Math.cos(12*a)
   return [r*Math.cos(a), r*Math.sin(a)]
@@ -11,7 +11,7 @@ const profile = Array.from({length:sides}, (_,i) => {
 
 // One tube per connected piece. Each point keeps its own orientation over
 // time so a bend near the nozzle can't rotate the flutes on the whole pile.
-export function creamSurface() {
+export function creamSurface(profile=defaultProfile) {
   const geometry = new T.BufferGeometry()
   geometry.userData.openRings = []
   geometry.userData.sides = sides
@@ -25,7 +25,7 @@ export function creamSurface() {
   const up = new T.Vector3(0,1,0)
   const rotation = new T.Quaternion()
   const frames = new WeakMap()
-  let preview = false
+  let form, preview = false
   const previewNormal = new T.Vector3()
   const midTangent = new T.Vector3(), midNormal = new T.Vector3()
   function align(direction) {
@@ -143,6 +143,9 @@ export function creamSurface() {
           .25*(src[i-stride]+2*src[i]+src[i+stride])
       }
     }
+    // Work within this continuous section only, before fitting the wafer.
+    // The long offscreen extension and the other side of a tear are excluded.
+    form?.(positions,start,end)
   }
 
   // A broken end points towards the former neck, not necessarily along
@@ -288,7 +291,8 @@ export function creamSurface() {
     smoothRidges(start,count)
   }
 
-  function update(model,{extension=0,normals=true,strands=model.strands,readOnly=false}={}) {
+  function update(model,{extension=0,normals=true,strands=model.strands,readOnly=false,shape}={}) {
+    form = shape
     preview = readOnly
     count = 0
     geometry.userData.openRings.length = 0

@@ -1,0 +1,78 @@
+body.n16 {
+  display: grid;
+  height: 100dvh;
+  grid-template-columns: minmax(0,1fr);
+  grid-template-rows: auto minmax(0,1fr) auto;
+  background: #fff;
+}
+.n16 canvas { width: 100%; height: 100%; min-height: 0; min-width: 0; touch-action: none; }
+.n16 :is(.appearance-header,.appearance-panel) {
+  width: min(91vw,420px);
+  justify-self: center;
+  text-align: center;
+}
+.n16 .appearance-header {
+  margin-top: calc(env(safe-area-inset-top) + 10px);
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+}
+.appearance-header strong { font-size: 18px; }
+.appearance-header small { color: var(--caramel); font-size: 12px; }
+.n16 :is(.appearance-header,.appearance-panel) button {
+  font: inherit;
+  font-weight: 600;
+  width: 100%;
+  color: var(--cocoa);
+  background: #f8f2eb;
+  border-radius: 999px;
+}
+.n16 .appearance-header :is(a,button) {
+  display: flex;
+  width: auto;
+  height: 44px;
+  align-items: center;
+  text-decoration: none;
+  color: var(--caramel-pressed);
+  font-weight: 500;
+  background: transparent;
+}
+.n16 .appearance-header button { justify-self: end; }
+.appearance-panel { padding-bottom: max(14px,env(safe-area-inset-bottom)); }
+.appearance-panel p {
+  font-size: clamp(12px,3.3vw,14px);
+  line-height: 18px;
+  min-height: 36px;
+  display: grid;
+  align-items: center;
+  margin: 0 0 6px;
+  color: #765a48;
+}
+.appearance-options, .appearance-actions {
+  display: grid;
+  grid-template-columns: repeat(4,1fr);
+  gap: 8px;
+}
+.n16 .appearance-options button {
+  flex-direction: column;
+  gap: 4px;
+  height: clamp(56px,8.6dvh,74px);
+  border-radius: 20px;
+  background: #fff;
+  border: 1px solid #e6dcd2;
+  color: #796556;
+}
+.n16 .appearance-options [aria-pressed=true] {
+  color: #973f1a;
+  border-color: #cc774c;
+  background: #fff0e1;
+}
+.appearance-actions { grid-template-columns: 2fr 3fr; margin-top: 12px; }
+.n16 .appearance-actions button { height: 50px; font-size: 16px; }
+.n16 #original-view {
+  color: #fff;
+  background: var(--caramel);
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+.n16 #original-view:active { background: var(--caramel-pressed); }

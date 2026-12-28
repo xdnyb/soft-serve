@@ -10,7 +10,7 @@ import { createPhysicalCream } from './physical-cream.js'
 
 const straightenMs = 720
 
-export function setupServing(cup, controls, draw, reset, ball, tools, take) {
+export function setupServing(cup, controls, draw, reset, ball, tools, take, look) {
   const start = document.querySelector('#trial')
   const title = document.querySelector('h1')
   const footer = document.querySelector('footer')
@@ -253,7 +253,6 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take) {
     title.hidden = true
     options = trackingOptions(tools?.algorithm ?? 'size')
     physical = tools?.physical ?? true
-    recording = tools?.begin(options)
     contact.set(0,0)
     manual = ready = finished = false
     recenter.hidden = true
@@ -265,9 +264,14 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take) {
     lastFrame = undefined
     capped = false
     dispense.textContent = t('hold')
-    const flowMode = tools?.flowMode ?? 'adaptive'
-    take?.reset(physical,flowMode)
-    cream = physical ? createPhysicalCream(flowMode) : createCream({meshInterval:1/30})
+    const experiment = (import.meta.env?.DEV || import.meta.env?.MODE==='phone') &&
+      new URLSearchParams(location.search).get('still')
+    const selected = tools?.flowMode ?? 'adaptive'
+    const trial = experiment==='2' ? 'settle' : experiment==='1' ? 'dwell' : null
+    const flowMode = selected==='adaptive' && trial ? trial : selected
+    recording = tools?.begin(options,flowMode,look)
+    take?.reset(physical,flowMode,look)
+    cream = physical ? createPhysicalCream(flowMode,{look}) : createCream({meshInterval:1/30})
     cup.add(cream.mesh)
     controls.enabled = false
     controls.enableDamping = false

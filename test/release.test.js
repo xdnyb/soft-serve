@@ -27,7 +27,7 @@ test('Pages excludes the lab and recording tools, phone builds retain them', asy
     assert.doesNotMatch(page,/photo-scroll/)
     assert.match(page,/单指拖动旋转，双指缩放/)
     assert.doesNotMatch(page,/开启体感|复位视角|view-mode/)
-    for (const text of ['调试模式','奶油实验室','落点俯视图','复制轨迹','保存文件','Soft Serve v2','soft-serve-v2-']) {
+    for (const text of ['换成三圈','奶油造型对照','petal-middle','奶油对照','调试模式','奶油实验室','落点俯视图','复制轨迹','保存文件','Soft Serve v2','soft-serve-v2-']) {
       assert.equal((page+scripts).includes(text),mode==='phone',mode+' '+text)
     }
   }

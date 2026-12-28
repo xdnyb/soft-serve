@@ -8,7 +8,7 @@ export const plateRadius = 4.65
 export const plateThickness = .43
 export const defaults = { flow: 14, stiffness: 25, adhesion: 65, gap: 6, bonding: true }
 export const step = 1 / 120
-const spacing = .44
+export const spacing = .44
 const area = Math.PI * radius ** 2
 const gravity = 220
 const spillDepth = -6
@@ -29,7 +29,7 @@ function node(position, length, speed) {
     p: position, old: position.clone(), v: new Vector3(0,-speed,0),
     length, lambda: 0, bend: new Vector3(), rest: new Vector3(),
     strainTime: 0, draw: 1, width: 1, tip: null,
-    neighbors: new Set(), gripScale: 1, overhang: 0,
+    neighbors: new Set(), gripScale: 1, softness: 0, overhang: 0,
     load: 0, flatten: 0, imprint: 0, lateral: new Vector3(), height: 1,
     contact: false, inBore: true, index: 0, quiet: 0, sleeping: false
   }
@@ -113,7 +113,10 @@ function deform(nodes, hard) {
     const n = nodes[i]
     const prev = nodes[i-1] ?? n, next = nodes[i+1] ?? n
     const pressure = (.5*n.load+.25*(prev.load+next.load))/weight
-    const compression = capacity*pressure/(pressure+(drop ? .75 : 2))
+    // Under a sustained pour on one spot, loaded folds directly below
+    // the stream can spread farther. Don't flatten a free or falling end.
+    const local = drop ? 0 : n.softness
+    const compression = (capacity+.18*local)*pressure/(pressure+(drop ? .75 : 2-local))
     const target = Math.max(n.imprint,compression)
     const change = target-n.flatten
     // A firm strand has less travel. A fixed threshold can swallow most
@@ -605,7 +608,15 @@ export class CreamLab {
           const r = Math.hypot(n.p.x-this.plate.x,n.p.z-this.plate.z)
           n.overhang = Math.min(1,Math.max(0,(r-coneRadius-.2)/radius))
           const depth = Math.min(1,Math.max(0,-n.p.y/radius))
-          n.gripScale = (1-.7*depth)*(1-.96*n.overhang)
+          // Ease shear under the stream so loaded layers can slide apart.
+          // Measure from the tilted outlet axis and fade near the wafer.
+          n.softness = 0
+          if (this.settling && !n.inBore && n.p.y>0) {
+            const x = n.p.x*up.y-n.p.y*up.x
+            const weight = Math.max(0,1-(x*x+n.p.z*n.p.z)/(3*radius)**2)
+            n.softness = this.settling*weight*Math.min(1,n.p.y/radius)
+          }
+          n.gripScale = (1-.7*depth)*(1-.96*n.overhang)*(1-.9*n.softness)
         }
         n.v.addScaledVector(up,-gravity*step)
         // Resist a fast collapse of the released column over the bowl.

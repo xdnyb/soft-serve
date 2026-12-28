@@ -7,11 +7,11 @@ const makingMs = movieSeconds*1000-revealMs
 export function createTake() {
   const steps = []
   let elapsed, idle, sealed, settings, firstVisible
-  function reset(physical,flowMode) {
+  function reset(physical,flowMode,look) {
     steps.length = elapsed = idle = 0
     sealed = false
     firstVisible = undefined
-    settings = {physical,flowMode}
+    settings = {physical,flowMode,look}
   }
   function add(op) {
     if (steps.length>=12000) {

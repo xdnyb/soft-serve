@@ -4,6 +4,7 @@ import { createGrowth, growthCamera } from './growth.js'
 import { createPhysicalCream } from './physical-cream.js'
 import { createCream } from './cream.js'
 import { movieSeconds } from './replay.js'
+import { softFocus } from './soft-focus.js'
 import { drawCaption } from './share.js'
 
 const width = 720, height = 1280, fps = 24
@@ -25,16 +26,19 @@ export async function createMovie(view,signal,progress) {
   const output = new Output({format:new Mp4OutputFormat({fastStart:'in-memory'}),target})
   const video = new CanvasSource(canvas,settings)
   output.addVideoTrack(video,{frameRate:fps})
-  const {physical,flowMode} = view.take.settings
-  const cream = physical ? createPhysicalCream(flowMode,{deferFusion:true,deposited:createGrowth()}) : createCream({meshInterval:1/30,hideStream:true})
+  const {physical,flowMode,look} = view.take.settings
+  const cream = physical ? createPhysicalCream(flowMode,{look,deferFusion:true,deposited:createGrowth()}) : createCream({meshInterval:1/30,hideStream:true})
   let renderer
   try {
     const play = view.take.playback(cream)
     const scene = new Scene(), cup = new Group()
     cup.add(view.cone.clone(),view.shadow.clone(),cream.mesh)
-    scene.add(cup,...view.scene.children.filter(item=>item.isLight).map(light=>light.clone()))
+    scene.add(cup)
+    const aimLights = view.setupLights(scene)
     const camera = new OrthographicCamera()
     const frame = growthCamera(camera,width/rows)
+    const soften = physical && (import.meta.env.DEV || import.meta.env.MODE==='phone') &&
+      new URLSearchParams(location.search).get('soft')==='1' ? softFocus(width,rows) : null
     renderer = new WebGLRenderer({antialias:true})
     renderer.setSize(width,rows,false)
     renderer.setClearColor(0xffffff)
@@ -46,10 +50,12 @@ export async function createMovie(view,signal,progress) {
       signal.throwIfAborted()
       const turn = play(i/(frames-1))
       frame(cream.height,turn)
+      aimLights?.(camera)
       cream.fuse?.()
       renderer.render(scene,camera)
       if (renderer.getContext().isContextLost()) throw new Error('Lost video rendering context')
       ctx.drawImage(renderer.domElement,0,0)
+      if (soften && !turn) soften(ctx,cream,camera)
       await video.add(i/fps,1/fps)
       if (i%4===0) {
         progress(Math.floor(100*i/frames))

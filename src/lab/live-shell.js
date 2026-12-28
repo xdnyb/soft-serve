@@ -4,8 +4,8 @@ import { volumeSampler } from './volume.js'
 import { coneBottom, coneDistance, coneRadius } from './cone-contact.js'
 import { shellFloor as floor } from './rod.js'
 
-// The grid follows the plate in whole cells. Its spacing stays fixed when
-// the nozzle moves, a new strand enters, or a detached tail falls away.
+// The grid follows the plate in whole cells. Use a fixed spacing during
+// motion. A settled serving can reuse the same buffers for a finer pass.
 const level = .48
 const margin = 4
 const maxCells = 1400000
@@ -53,7 +53,7 @@ function smooth(src,dst,count,stride) {
 // identified by their lower endpoint (corner bits xyz) and their axis.
 const corner = [0,1,2,0,4,5,6,4,0,1,3,2]
 const axis = [0,1,0,1,0,1,0,1,2,2,2,2]
-export function liveShell({cell=.115,samples=3}={}) {
+export function liveShell({cell=.115,samples=3,restCell}={}) {
   const geometry = new BufferGeometry()
   const position = new BufferAttribute(new Float32Array(maxVertices*3),3)
   const normal = new BufferAttribute(new Float32Array(maxVertices*3),3)
@@ -61,12 +61,13 @@ export function liveShell({cell=.115,samples=3}={}) {
   geometry.setAttribute('position',position).setAttribute('normal',normal).setIndex(index)
   geometry.setDrawRange(0,0)
   for (const attr of [position,normal,index]) attr.setUsage(DynamicDrawUsage)
-  const fill = volumeSampler(samples)
+  const live = {cell,fill:volumeSampler(samples)}
+  const detail = restCell && {cell:restCell,fill:volumeSampler(3)}
   const origin = new Vector3()
   let volume = new Float32Array(0), field = new Float32Array(0)
   let edges = new Uint16Array(0)
 
-  function extract(nx,ny,nz) {
+  function extract(nx,ny,nz,cell) {
     const layer = nx*ny
     const strides = [1,nx,layer]
     const offsets = corner.map(c=>(c&1)+((c>>1)&1)*nx+(c>>2)*layer)
@@ -117,8 +118,8 @@ export function liveShell({cell=.115,samples=3}={}) {
     return count>0
   }
 
-  let excludeWafer
-  function update(base,plate,cone=false) {
+  function build(base,plate,cone,grid) {
+    const {cell,fill} = grid
     geometry.setDrawRange(0,0)
     const vertices = base.drawRange.count/6
     if (!vertices) return false
@@ -152,10 +153,16 @@ export function liveShell({cell=.115,samples=3}={}) {
     smooth(field,volume,count,nx)
     smooth(volume,field,count,nx*ny)
     if (cone && origin.y<cell) {
-      excludeWafer ??= coneMask(cell)
-      excludeWafer(field,nx,ny,nz,origin,plate)
+      grid.excludeWafer ??= coneMask(cell)
+      grid.excludeWafer(field,nx,ny,nz,origin,plate)
     }
-    return extract(nx,ny,nz)
+    return extract(nx,ny,nz,cell)
+  }
+  function update(base,plate,cone=false,resting=false) {
+    // Large servings may exceed the fine grid or index budget. Retry the
+    // regular fused surface before falling back to separate strands.
+    if (resting && detail && build(base,plate,cone,detail)) return true
+    return build(base,plate,cone,live)
   }
   return {geometry,update}
 }

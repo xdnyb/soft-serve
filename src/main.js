@@ -7,6 +7,8 @@ import './style.css'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { createCone } from './cone.js'
+import { livePetals } from './lab/petal-shape.js'
+import { sceneLights, studioLights } from './lighting.js'
 
 setupLanguage()
 const canvas = document.querySelector('canvas')
@@ -18,17 +20,23 @@ const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true 
 renderer.toneMapping = THREE.NeutralToneMapping
 renderer.toneMappingExposure = .84
 const cup = new THREE.Group()
-const cone = createCone()
-cone.traverse(part => {
-  if (part.isMesh) part.material.toneMapped = false
-})
+const local = import.meta.env.DEV || import.meta.env.MODE==='phone'
+const params = local ? new URLSearchParams(location.search) : null
+const studio = local && params.get('light')!=='0'
+function makeCone(joinSeam) {
+  const model = createCone({joinSeam})
+  model.traverse(part => {
+    if (part.isMesh) part.material.toneMapped = false
+  })
+  return model
+}
+const cone = makeCone(studio)
 cup.add(cone)
-scene.add(cup, new THREE.HemisphereLight(0xfffaff, 0xfff1e3, 1.75))
-const key = new THREE.DirectionalLight(0xfffaf3, 2.45)
-key.position.set(-4, 5, 3)
-const rim = new THREE.DirectionalLight(0xfff5ed, 1.5)
-rim.position.set(3, 3, -4)
-scene.add(key, rim)
+scene.add(cup)
+const setupLights = studio ? studioLights : sceneLights
+const lights = new THREE.Group()
+scene.add(lights)
+let aimLights = setupLights(lights)
 
 const controls = new OrbitControls(camera, canvas)
 controls.enablePan = false
@@ -57,6 +65,7 @@ function requestDraw() {
     controls.enabled = updateServing(camera, time)
     canvas.classList.toggle('inspectable', controls.enabled)
     if (controls.enabled) controls.update()
+    aimLights?.(camera)
     renderer.render(scene, camera)
   })
 }
@@ -81,10 +90,12 @@ const ball = new THREE.Mesh(
 )
 ball.visible = false
 cup.add(ball)
-const tools = import.meta.env.DEV || import.meta.env.MODE==='phone'
-  ? setupPlaytest(location.search) : null
+const sample = params?.get('n16')
+const appearance = sample==='1' || sample==='2' || sample==='3'
+const tools = local && !appearance ? setupPlaytest(location.search) : null
+const look = local && params.get('petal')!=='0' ? ()=>livePetals(params.get('edges')!=='0') : undefined
 const take = createTake()
-const updateServing = setupServing(cup, controls, requestDraw, reset, ball, tools, take)
+const updateServing = appearance ? ()=>true : setupServing(cup, controls, requestDraw, reset, ball, tools, take, look)
 // The 100dvh layout can settle after pageshow without a window resize.
 new ResizeObserver(resize).observe(canvas)
 window.addEventListener('resize', resize)
@@ -102,7 +113,7 @@ reset()
 resize()
 
 // A soft contact shadow, visible only from above the floor.
-function createShadow() {
+function createShadow(centered=studio) {
   const surface = document.createElement('canvas')
   surface.width = surface.height = 256
   const ctx = surface.getContext('2d')
@@ -117,7 +128,8 @@ function createShadow() {
     ctx.fillRect(-1,-1,2,2)
     ctx.restore()
   }
-  spot(153, 102, 55, .20)
+  // Keep the soft footprint centered as the waffle turns above it.
+  spot(centered ? 128 : 153, 102, 55, .20)
   spot(128, 47, 47, .55)
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(4, 4),
     new THREE.MeshBasicMaterial({map: new THREE.CanvasTexture(surface), transparent: true, depthWrite: false, toneMapped: false}))
@@ -127,4 +139,37 @@ function createShadow() {
 }
 const shadow = createShadow()
 cup.add(shadow)
-setupShare({renderer, scene, camera, cup, shadow, cone, take})
+if (appearance) {
+  document.querySelector('footer').hidden = true
+  document.querySelector('h1').hidden = true
+  document.querySelector('#language').hidden = true
+  const loadView = sample!=='1'
+    ? import('./lab/petal-view.js').then(m=>m.showPetals)
+    : import('./lab/appearance-view.js').then(m=>m.showAppearance)
+  loadView.then(show=>{
+    const compare = sample==='3'
+    show(cup,controls,requestDraw,compare,compare ? lightComparison() : null)
+    resize()
+  })
+} else {
+  setupShare({renderer, scene, camera, cup, shadow, cone, take, setupLights, aimLights})
+}
+
+// Only the static comparison page needs both versions of the wafer and shadow.
+function lightComparison() {
+  const alternate = new THREE.Group()
+  const otherCone = makeCone(!studio), otherShadow = createShadow(!studio)
+  const originalAim = aimLights
+  const otherAim = (studio ? sceneLights : studioLights)(alternate)
+  scene.add(alternate)
+  cup.add(otherCone,otherShadow)
+  function select(useStudio) {
+    const original = useStudio===studio
+    lights.visible = cone.visible = shadow.visible = original
+    alternate.visible = otherCone.visible = otherShadow.visible = !original
+    aimLights = original ? originalAim : otherAim
+    requestDraw()
+  }
+  select(studio)
+  return {studio,select}
+}

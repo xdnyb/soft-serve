@@ -54,7 +54,7 @@ export function drawCaption(ctx,width,height) {
   ctx.fillText(t('scan'),width*.07,height-width*.075)
 }
 
-function renderPhoto({renderer,scene,camera},bounds,layout,ctx) {
+function renderPhoto({renderer,scene,camera,aimLights},bounds,layout,ctx) {
   const {width,photoHeight,span} = layout
   const center = bounds.getCenter(new Vector3())
   const half = span/2, vertical = half*photoHeight/width
@@ -66,6 +66,7 @@ function renderPhoto({renderer,scene,camera},bounds,layout,ctx) {
   const original = renderer.getSize(new Vector2()), ratio = renderer.getPixelRatio()
   const rows = Math.min(photoHeight,1024)
   try {
+    aimLights?.(photo)
     renderer.setDrawingBufferSize(width,rows,1)
     for (let y=0;y<photoHeight;y+=rows) {
       photo.setViewOffset(width,photoHeight,0,y,width,rows)
@@ -75,6 +76,7 @@ function renderPhoto({renderer,scene,camera},bounds,layout,ctx) {
     }
   } finally {
     renderer.setDrawingBufferSize(original.x,original.y,ratio)
+    aimLights?.(camera)
     renderer.render(scene,camera)
   }
 }

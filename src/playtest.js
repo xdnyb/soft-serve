@@ -133,13 +133,14 @@ export function setupPlaytest(search) {
     }
   }
 
-  function begin(options) {
+  function begin(options,recipe,look) {
     const started = performance.now()
     const recording = createRecording(started)
     recording.mark(physical ? 'cream-physical' : 'cream-classic',started)
     if (physical) {
-      recording.mark('flow-'+flowMode,started)
+      recording.mark('flow-'+recipe,started)
       recording.mark('short-start',started)
+      if (look) recording.mark('petal-middle',started)
     }
     if (options.free) recording.mark(selected.dataset.algorithm,started)
     showTrace = traceToggle.checked
