@@ -9,6 +9,7 @@ import { createCream } from './cream.js'
 import { createPhysicalCream } from './physical-cream.js'
 
 const straightenMs = 720
+export const servingDefaults = {algorithm:'follow',flowMode:'fixed10-pack'}
 
 export function setupServing(cup, controls, draw, reset, ball, tools, take, look, updateMilk) {
   const start = document.querySelector('#trial')
@@ -255,7 +256,7 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     dispense.disabled = true
     finish.textContent = t('finish')
     title.hidden = true
-    options = trackingOptions(tools?.algorithm ?? 'size')
+    options = trackingOptions(tools?.algorithm ?? servingDefaults.algorithm)
     physical = tools?.physical ?? true
     contact.set(0,0)
     aimStarted = manual = ready = finished = false
@@ -267,7 +268,7 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     reveal = undefined
     lastFrame = undefined
     dispense.textContent = t('hold')
-    const flowMode = tools?.flowMode ?? 'fixed10'
+    const flowMode = tools?.flowMode ?? servingDefaults.flowMode
     recording = tools?.begin(options,flowMode,look)
     take?.reset(physical,flowMode,look)
     cream = physical ? createPhysicalCream(flowMode,{look}) : createCream({meshInterval:1/30})

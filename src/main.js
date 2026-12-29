@@ -24,9 +24,10 @@ renderer.toneMappingExposure = .84
 const cup = new THREE.Group()
 const local = import.meta.env.DEV || import.meta.env.MODE==='phone'
 const params = local ? new URLSearchParams(location.search) : null
-const studio = local && params.get('light')!=='0'
+// Only local builds can override the player lighting and materials.
+const studio = params?.get('light')!=='0'
 function makeCone(joinSeam) {
-  const model = createCone({joinSeam,thickInterior:local})
+  const model = createCone({joinSeam,thickInterior:true})
   model.traverse(part => {
     if (part.isMesh) part.material.toneMapped = false
   })
@@ -104,9 +105,9 @@ const appearance = circles || aim || wafer || sample==='1' || sample==='2' || sa
 const tools = local && !appearance ? setupPlaytest(location.search,requestDraw) : null
 const shadow = createShadow()
 cup.add(shadow)
-const petals = local && !appearance && params.get('petal')!=='0'
-const refine = petals && params.get('edges')!=='0'
-const milk = studio && petals && params.get('milk')!=='0'
+const petals = !appearance && params?.get('petal')!=='0'
+const refine = petals && params?.get('edges')!=='0'
+const milk = studio && petals && params?.get('milk')!=='0'
   ? liveMilk({renderer,lights,cone,shadow,resize},tools,refine,requestDraw) : null
 const look = milk?.look ?? (petals ? ()=>livePetals(refine) : undefined)
 const take = createTake()

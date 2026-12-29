@@ -1,11 +1,14 @@
 import { showWorkingView } from './lab/working-view.js'
 import { createTrail } from './trail.js'
 import { createRecording } from './recording.js'
+import { servingDefaults } from './serve.js'
+import { milkControls } from './lab/milk-controls.js'
 
 // Loaded only for the development server and local phone builds.
 export function setupPlaytest(search,draw) {
   // Skip the entire recorder and UI so the phone can preview the player flow.
   if (new URLSearchParams(search).get('preview') === '1') return null
+  import('./playtest.css')
 
   document.querySelector('h1').insertAdjacentHTML('afterend',`
   <button id="debug" aria-label="调试模式" aria-haspopup="dialog" aria-controls="experiments" title="调试模式">
@@ -167,14 +170,14 @@ export function setupPlaytest(search,draw) {
     for (const choice of flows) choice.setAttribute('aria-pressed', String(choice===button))
   }
   for (const button of flows) button.onclick = () => selectFlow(button)
-  selectFlow(flows[0])
+  selectFlow(flowPanel.querySelector(`[data-flow="${servingDefaults.flowMode}"]`))
   function selectCream(button) {
     physical = button.dataset.cream === 'physical'
     flowPanel.hidden = !physical
     for (const choice of recipes) choice.setAttribute('aria-pressed', String(choice===button))
   }
   for (const button of recipes) button.onclick = () => selectCream(button)
-  const defaultAlgorithm = document.querySelector('#hand-mode button')
+  const defaultAlgorithm = document.querySelector(`#hand-mode [data-algorithm="${servingDefaults.algorithm}"]`)
   let selected
   function selectAlgorithm(button) {
     selected = button
@@ -251,7 +254,7 @@ export function setupPlaytest(search,draw) {
     debug.hidden = false
   }
   return {
-    begin, finish, reset,
+    begin, finish, reset, milkControls,
     get extendStream() { return mode==='A' },
     showView(camera,focus) { showWorkingView(camera,focus,mode) },
     hide() { debug.hidden = true },

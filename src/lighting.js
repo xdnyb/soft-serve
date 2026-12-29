@@ -1,6 +1,6 @@
 import { DirectionalLight, Group, HemisphereLight } from 'three'
 
-// Reference lighting for Pages and the original phone comparison.
+// Reference lighting for the original phone comparison.
 export function sceneLights(scene) {
   const key = new DirectionalLight(0xfffaf3,2.45)
   key.position.set(-4,5,3)

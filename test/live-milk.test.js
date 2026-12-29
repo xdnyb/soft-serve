@@ -99,3 +99,26 @@ test('N16.16 live serving and movie clone pair gloss D with the golden wafer',()
     assert.equal(movie.getObjectByName(name).material,material)
   }
 })
+
+test('player view smooths the settled result once per serving without experiment controls',()=>{
+  const lights = new Scene(), shadow = {visible:true}
+  studioLights(lights)
+  const milk = liveMilk({cone:createCone({joinSeam:true,thickInterior:true}),lights,
+    renderer:{shadowMap:{}},shadow},null,true)
+  assert.equal(shadow.visible,false)
+  const cream = createPhysicalCream('fixed10-pack',{look:milk.look,deferFusion:true})
+  for (let i=0;i<180;i++) cream.step({x:0,y:0},1/60,true,{sourceX:0,roll:0,top:5.2,visibility:1})
+  cream.pause()
+  for (let i=0;i<240 && cream.moving;i++) cream.settle(1/60,0)
+  cream.fuse()
+  const position = cream.settledSurface.attributes.position
+  const before = position.version
+  milk.update(cream,0,false,false)
+  assert.equal(position.version,before)
+  milk.update(cream,16,false,true)
+  assert.equal(position.version,before+1)
+  milk.update(cream,32,false,true)
+  assert.equal(position.version,before+1)
+  milk.update(null)
+  cream.dispose()
+})
