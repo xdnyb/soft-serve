@@ -10,6 +10,8 @@ import { liveShell } from './lab/live-shell.js'
 const clearance = 2.8
 const emptyClearance = 1.6
 const fadeEnd = coneRadius+2.5*radius
+// Preserve the original 12 mL/s tag for existing recordings.
+const fixedRates = new Map([['fixed',12],['fixed11',11],['fixed10',10],['fixed10-pack',10]])
 
 // Look for a shelf below the very end, not just a full cone somewhere
 // below it. Ignore the last few links of the same continuous column.
@@ -32,6 +34,8 @@ export class ServingModel extends CreamLab {
   constructor(flowMode='original',{shortStart=true}={}) {
     super('cone',Infinity)
     this.flowMode = flowMode
+    this.fixedFeed = fixedRates.has(flowMode)
+    if (this.fixedFeed) this.settings.flow = fixedRates.get(flowMode)
     if (flowMode==='low') this.settings.flow = 10
     this.initialGap = shortStart ? emptyClearance : clearance
     this.settings.gap = this.nozzle = this.outlet.y = this.initialGap
@@ -150,7 +154,16 @@ export class ServingModel extends CreamLab {
   }
 
   tick() {
-    const follow = this.flowMode==='follow'
+    // A slowly starting circle can have almost no measured travel
+    // during the initial fill. Once it registers, restore normal lift
+    // even if the broader fold timer has yet to wind down.
+    const hold = this.flowMode==='fixed10-pack' && this.active
+      ? MathUtils.smoothstep(this.stillTime,1.2,1.8)*
+        (1-MathUtils.smoothstep(this.travelSpeed,.1,.25))*
+        MathUtils.smoothstep(this.seconds,2.2,2.6)
+      : 0
+    const fixed = this.fixedFeed
+    const follow = fixed || this.flowMode==='follow'
     const adaptive = follow || this.flowMode==='adaptive'
     if (adaptive || this.flowMode==='dwell' || this.flowMode==='settle') {
       // The rim travels relative to the outlet, in cm/s. Average speed
@@ -158,18 +171,21 @@ export class ServingModel extends CreamLab {
       const speed = Math.min(14,this.target.distanceTo(this.plate)/step)
       this.travelSpeed = this.active
         ? MathUtils.lerp(this.travelSpeed,speed,1-Math.exp(-step/.23)) : 0
-      // Keep full flow when stationary. Meter less on slow arcs,
-      // increasing again on fast sweeps so the strand can keep up.
-      const folding = defaults.flow-2.5*this.travelSpeed
-      const laying = 5+this.travelSpeed
-      this.settings.flow = MathUtils.clamp(Math.max(folding,laying),8.5,defaults.flow)
-      if (follow && this.active) {
-        // Preserve the fill. Once above the rim, limit excess strand length
-        // on slow arcs, allowing some slack for ridges and vertical rise.
-        const above = MathUtils.smoothstep(this.height,lipY-.25,lipY+.16)
-        const moving = MathUtils.smoothstep(this.travelSpeed,.55,1.8)
-        const feed = Math.max(5.7,Math.PI*radius**2*this.travelSpeed*1.32)
-        this.settings.flow = MathUtils.lerp(this.settings.flow,Math.min(this.settings.flow,feed),above*moving)
+      // Historical recordings only. Fixed feed retains gap and fold behaviour.
+      if (!fixed) {
+        // Keep full flow when stationary. Meter less on slow arcs,
+        // increasing again on fast sweeps so the strand can keep up.
+        const folding = defaults.flow-2.5*this.travelSpeed
+        const laying = 5+this.travelSpeed
+        this.settings.flow = MathUtils.clamp(Math.max(folding,laying),8.5,defaults.flow)
+        if (follow && this.active) {
+          // Preserve the fill. Once above the rim, limit excess strand length
+          // on slow arcs, allowing some slack for ridges and vertical rise.
+          const above = MathUtils.smoothstep(this.height,lipY-.25,lipY+.16)
+          const moving = MathUtils.smoothstep(this.travelSpeed,.55,1.8)
+          const feed = Math.max(5.7,Math.PI*radius**2*this.travelSpeed*1.32)
+          this.settings.flow = MathUtils.lerp(this.settings.flow,Math.min(this.settings.flow,feed),above*moving)
+        }
       }
       if (adaptive && this.active) {
         // Vary the exit tangent, never the player's landing point. Unequal
@@ -223,12 +239,15 @@ export class ServingModel extends CreamLab {
     // over a higher shelf. Limit vertical speed to avoid lifting the pile.
     if (this.active && (this.caught || this.initialGap===clearance)) {
       // Shorten the unsupported section while moving, keeping the
-      // existing lift speed limits and full clearance on a stationary hold.
+      // same target clearance. When pouring continuously on one spot,
+      // give the exit less room to retreat. The existing nozzle contacts
+      // then push new folds outwards. No height ceiling or loss of volume.
       const closer = follow ? MathUtils.smoothstep(this.travelSpeed,.55,1.8)*
         MathUtils.lerp(1.1,.7,MathUtils.smoothstep(this.travelSpeed,3,4.5)) : 0
       const gap = clearance-closer+Math.max(0,near,high-1)
       const change = gap-this.settings.gap
-      if (Math.abs(change)>.1) this.settings.gap += MathUtils.clamp(change,-1.6*step,2.5*step)
+      const liftSpeed = MathUtils.lerp(2.5,.25,hold) // cm/s
+      if (Math.abs(change)>.1) this.settings.gap += MathUtils.clamp(change,-1.6*step,liftSpeed*step)
     }
   }
 }
@@ -300,7 +319,7 @@ export function createPhysicalCream(flowMode,{deferFusion=false,deposited,look}=
     }
   }
 
-  function update(dt,frame) {
+  function update(dt,frame,extendStream=true) {
     if (!model.moving && !dirty) return
     const ticks = model.advance(MathUtils.clamp(dt,0,8*step))
     if (!ticks && !dirty) return
@@ -308,7 +327,8 @@ export function createPhysicalCream(flowMode,{deferFusion=false,deposited,look}=
     mesh.position.set(-model.plate.x/coneScale,lipY,-model.plate.z/coneScale)
     fade.set(model.plate.x,model.plate.z,frame?.visibility ?? fade.z)
     const finish = model.strands.at(-1)?.finish
-    if (!model.active && !(finish?.peak && finish.pinch<1)) extension = 0
+    // Top views would see the enlarged cap of the offscreen display column.
+    if (!extendStream || (!model.active && !(finish?.peak && finish.pinch<1))) extension = 0
     else if (frame) {
       const rimY = gripY+(lipY-gripY)*model.up.y+mesh.position.x*model.up.x
       extension = Math.max(0,(frame.top-rimY)*coneScale-model.nozzle/model.up.y)
@@ -346,7 +366,7 @@ export function createPhysicalCream(flowMode,{deferFusion=false,deposited,look}=
   return {
     mesh, material, pause, fuse,
     get settledSurface() { return mesh.visible && fused.visible && !this.moving ? fused.geometry : null },
-    step(contact,dt,held,frame) {
+    step(contact,dt,held,frame,extendStream=true) {
       // Looking around after cutoff must not keep waking the deposit.
       // Still solve gravity, the relaxing peak and any falling pieces.
       if (style?.restCell && !held && model.caught && !model.active && !model.pending &&
@@ -360,7 +380,7 @@ export function createPhysicalCream(flowMode,{deferFusion=false,deposited,look}=
       }
       if (held) model.press()
       else pause()
-      update(dt,frame)
+      update(dt,frame,extendStream)
     },
     settle(dt,roll) {
       model.up.set(Math.sin(roll),Math.cos(roll),0)
@@ -372,6 +392,7 @@ export function createPhysicalCream(flowMode,{deferFusion=false,deposited,look}=
       return laid?.nodes.at(-1)?.p
     },
     get pouring() { return !!model.active },
+    get volume() { return model.volume },
     get started() { return model.volume>0 },
     get height() { return deposited ? lipY+visibleHeight/coneScale : model.height },
     get contactY() { return model.contactY },

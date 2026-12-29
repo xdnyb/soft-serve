@@ -6,7 +6,7 @@ const blend = (dt,tau) => 1-Math.exp(-dt/tau)
 // cross the centre even when the neighbouring samples clearly trace an arc.
 // Estimate angular speed from recent signed travel, limiting the vote of
 // any single sample. Radius is measured independently, never prescribed.
-function createTurnFilter(smoothTurns) {
+function createTurnFilter(smoothTurns,directTurn) {
   const previous = new Vector2(), result = new Vector2()
   const lastAccel = new Vector2()
   let brake, recovery, retreat
@@ -72,6 +72,10 @@ function createTurnFilter(smoothTurns) {
       opposing = 0
       phase = point.angle()
       radius = length
+    } else if (directTurn) {
+      // Keep the radius response, but let the current estimate set the angle.
+      phase = point.angle()
+      radius += (length-radius)*blend(dt,.09)
     } else {
       const predicted = phase+speed*dt
       const delta = point.angle()-predicted
@@ -103,8 +107,8 @@ function createTurnFilter(smoothTurns) {
 // For uniform circular motion a = -ω² p, so the relative landing (-p) points
 // along acceleration. Apply the same filters to X and Z. No prescribed
 // circle, frequency, winding direction or future sample is needed.
-export function createPhaseResponse(steady=false,natural=false,smoothTurns=false,lightStart=false,sizeControl=false,brakeAssist=false) {
-  const turn = steady ? createTurnFilter(smoothTurns) : null
+export function createPhaseResponse(steady=false,natural=false,smoothTurns=false,lightStart=false,sizeControl=false,brakeAssist=false,directTurn=false) {
+  const turn = steady ? createTurnFilter(smoothTurns,directTurn) : null
   const baseline = new Vector2(), smooth = new Vector2(), output = new Vector2()
   const goal = new Vector2(), arcPoint = new Vector2()
   let variation, sustained, turnAge, radiusScale

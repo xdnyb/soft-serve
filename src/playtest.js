@@ -1,41 +1,65 @@
+import { showWorkingView } from './lab/working-view.js'
 import { createTrail } from './trail.js'
 import { createRecording } from './recording.js'
 
 // Loaded only for the development server and local phone builds.
-export function setupPlaytest(search) {
+export function setupPlaytest(search,draw) {
   // Skip the entire recorder and UI so the phone can preview the player flow.
   if (new URLSearchParams(search).get('preview') === '1') return null
 
   document.querySelector('h1').insertAdjacentHTML('afterend',`
-  <button id="debug" aria-label="调试模式" aria-pressed="false" aria-controls="tracking flow-mode cream-mode lab-open" title="调试模式">
+  <button id="debug" aria-label="调试模式" aria-haspopup="dialog" aria-controls="experiments" title="调试模式">
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M8 3h8M10 3v6L4 19a1.4 1.4 0 0 0 1.25 2h13.5A1.4 1.4 0 0 0 20 19L14 9V3M8 14h8"/>
     </svg>
   </button>
-  <button id="lab-open" aria-haspopup="dialog">奶油实验室 ›</button>
-  <div id="cream-mode" role="group" aria-label="制作时的奶油模型">
-    <button data-cream="physical" aria-pressed="true">新奶油</button>
-    <button data-cream="classic" aria-pressed="false">旧奶油</button>
+  <div id="working-view" role="group" aria-label="制作视角" hidden>
+    <button aria-pressed="true">A 原视角</button>
+    <button aria-pressed="false">B 斜俯视</button>
+    <button aria-pressed="false">C 正俯视</button>
   </div>
-  <div id="trace" hidden>
-    <svg viewBox="-70 -70 140 140" aria-label="相对筒口的落点轨迹">
-      <circle r="51.7" stroke="#e4e4e8" fill="#fafafa"/>
-      <circle r="33" stroke="#b6b6be" stroke-dasharray="3 4"/>
-      <path stroke="#0071e3" stroke-width="2.6"/>
-      <circle class="dot" r="4" fill="#0071e3" stroke="white"/>
+  <button id="trace" hidden aria-label="落点俯视图">
+    <svg viewBox="-70 -70 140 140" aria-hidden="true">
+      <circle class="rim" stroke="#bb875a" fill="#fff8ef" stroke-width="3"/>
+      <circle class="guide" stroke="#d2af8d" stroke-dasharray="3 5"/>
+      <path stroke="#b68b69" d="M-4 0H4 M0 -4V4"/>
+      <path class="line" stroke="#3779cc" stroke-width="3.5"/>
+      <circle class="dot" r="6" stroke="white"/>
     </svg>
-    落点俯视图
-  </div>
+    <span>喷口投影</span><small></small>
+  </button>
   `)
   document.querySelector('footer').insertAdjacentHTML('afterbegin',`
+    <button id="turn-review" hidden>转向回看</button>
     <a id="download" hidden><b id="summary"></b>　保存文件 ↓</a>
-    <div id="flow-mode" role="group" aria-label="新奶油出料速度" hidden>
-      <button data-flow="adaptive" aria-pressed="true">自适应出料</button>
-      <button data-flow="low" aria-pressed="false">固定 10 mL/s</button>
-      <button data-flow="original" aria-pressed="false">原速 14 mL/s</button>
-    </div>
-    <div id="tracking" role="group" aria-label="制作时的体感算法" hidden>
-      <button data-algorithm="size" aria-pressed="true">大小圈</button>
+  `)
+  document.querySelector('#finish').insertAdjacentHTML('beforebegin',`
+      <button id="copy" hidden>复制轨迹</button>
+  `)
+  document.body.insertAdjacentHTML('beforeend',`
+    <dialog id="experiments" aria-labelledby="experiment-title">
+      <header><strong id="experiment-title">制作设置</strong><button id="settings-done">完成</button></header>
+      <h3>制作手感</h3>
+      <div id="hand-mode" role="group" aria-label="制作手感">
+        <button data-algorithm="follow">连续跟手</button>
+        <button data-algorithm="axis">上版大小圈</button>
+      </div>
+      <label>落点俯视图<input id="trace-toggle" type="checkbox" role="switch" aria-controls="trace" autocomplete="off"></label>
+      <h3>独立实验</h3>
+      <section>
+        <button id="circles-open">标准圆</button>
+        <button id="motion-open">减法实验</button>
+        <button id="wafer-open">威化实验</button>
+        <button id="camera-open">摄像头实验</button>
+        <button id="lab-open">奶油实验室</button>
+      </section>
+      <details><summary>其他手感与奶油设置</summary>
+    <div id="tracking" role="group" aria-label="制作时的体感算法">
+
+      <button data-algorithm="size">原大小圈</button>
+      <button data-algorithm="direct">自由转向</button>
+      <button data-algorithm="depth" aria-pressed="false">前后 ×1.25</button>
+      <button data-algorithm="aim" aria-pressed="false">纯旋转</button>
       <button data-algorithm="light" aria-pressed="false">轻起步</button>
       <button data-algorithm="smooth" aria-pressed="false">柔和换向</button>
       <button data-algorithm="natural" aria-pressed="false">自然跟手</button>
@@ -44,18 +68,19 @@ export function setupPlaytest(search) {
       <button data-algorithm="free" aria-pressed="false">自由轨迹</button>
       <button data-algorithm="classic" aria-pressed="false">原版</button>
     </div>
-  `)
-  document.querySelector('#finish').insertAdjacentHTML('beforebegin',`
-      <button id="copy" hidden>复制轨迹</button>
-  `)
-  document.querySelector('.home-options').insertAdjacentHTML('beforeend',`
-      <button id="wafer-open">威化实验</button>
-  `)
-  document.querySelector('#home').insertAdjacentHTML('beforeend',`
-    <div class="actions home-options">
-      <label>跟手铺料<input id="follow-toggle" type="checkbox" role="switch" autocomplete="off"></label>
-      <label>落点俯视图<input id="trace-toggle" type="checkbox" role="switch" aria-controls="trace" autocomplete="off"></label>
+  <div id="cream-mode" role="group" aria-label="制作时的奶油模型">
+    <button data-cream="physical" aria-pressed="true">新奶油</button>
+    <button data-cream="classic" aria-pressed="false">旧奶油</button>
+  </div>
+    <div id="flow-mode" role="group" aria-label="新奶油出料速度">
+      <button data-flow="fixed10-pack" aria-pressed="true">10 mL/s · 原地挤压</button>
+      <button data-flow="fixed10" aria-pressed="false">10 mL/s · 原版</button>
+      <button data-flow="fixed11" aria-pressed="false">固定 11 mL/s</button>
+      <button data-flow="fixed" aria-pressed="false">固定 12 mL/s</button>
+      <button data-flow="original" aria-pressed="false">原速 14 mL/s</button>
     </div>
+      </details>
+    </dialog>
   `)
   document.querySelector('body').insertAdjacentHTML('beforeend',`
   <dialog id="fallback">
@@ -65,16 +90,57 @@ export function setupPlaytest(search) {
   </dialog>
   `)
 
+  document.querySelector('#motion-open').onclick = async () => {
+    const { openMotionLab } = await import('./lab/motion-view.js')
+    openMotionLab()
+  }
+  if (import.meta.env.MODE==='phone') {
+    fetch('./assets/aim-sample.js',{method:'HEAD'}).then(r=>{
+      if (!r.ok) return
+      const button=document.createElement('button')
+      button.id='aim-open'
+      button.textContent='成品对照'
+      button.onclick=()=>{
+        history.replaceState({aim:true},'','./')
+        location.reload()
+      }
+      document.querySelector('#motion-open').after(button)
+    }).catch(()=>{})
+  }
+  document.querySelector("#camera-open").onclick = async () => {
+    const { openCameraLab } = await import("./lab/camera-view.js")
+    openCameraLab()
+  }
   const status = document.querySelector('#status')
   const trail = createTrail()
-  const followToggle = document.querySelector('#follow-toggle')
   const traceToggle = document.querySelector('#trace-toggle')
-  let showTrace
+  const views = document.querySelector('#working-view')
+  let mode = 'A'
+  for (const [i,button] of Array.from(views.children).entries()) {
+    button.onclick = () => {
+      mode = 'ABC'[i]
+      for (const b of views.children) b.setAttribute('aria-pressed',String(b===button))
+      activeRecording?.mark('view-'+mode,performance.now())
+      draw()
+    }
+  }
+  let showTrace, activeRecording
+  document.querySelector('#trace').onclick = () => {
+    showTrace = traceToggle.checked = !showTrace
+    activeRecording?.mark(showTrace ? 'trace-on' : 'trace-off',performance.now())
+    trail.reset(true,showTrace)
+  }
   const copy = document.querySelector('#copy')
   const download = document.querySelector('#download')
   const summary = document.querySelector('#summary')
   const fallback = document.querySelector('#fallback')
   const log = document.querySelector('#log')
+  const review=document.querySelector('#turn-review')
+  review.onclick=async ()=>{
+    const text=report
+    const { reviewTurns }=await import('./lab/turn-review.js')
+    if (text && text===report) reviewTurns(text)
+  }
   let report
   copy.onclick = async () => {
     const text = report
@@ -91,27 +157,24 @@ export function setupPlaytest(search) {
   }
   fallback.onclose = () => { log.value = '' }
   const debug = document.querySelector('#debug')
-  const tracking = document.querySelector('#tracking')
-  const choices = tracking.querySelectorAll('button')
+  const choices = document.querySelectorAll('[data-algorithm]')
   const recipes = document.querySelectorAll('#cream-mode button')
   const flowPanel = document.querySelector('#flow-mode')
   const flows = flowPanel.querySelectorAll('button')
-  let flowMode, debugging = false, physical = true
+  let flowMode, physical = true
   function selectFlow(button) {
     flowMode = button.dataset.flow
-    followToggle.disabled = !physical || flowMode!=='adaptive'
     for (const choice of flows) choice.setAttribute('aria-pressed', String(choice===button))
   }
   for (const button of flows) button.onclick = () => selectFlow(button)
   selectFlow(flows[0])
   function selectCream(button) {
     physical = button.dataset.cream === 'physical'
-    flowPanel.hidden = !debugging || !physical
-    followToggle.disabled = !physical || flowMode!=='adaptive'
+    flowPanel.hidden = !physical
     for (const choice of recipes) choice.setAttribute('aria-pressed', String(choice===button))
   }
   for (const button of recipes) button.onclick = () => selectCream(button)
-  const defaultAlgorithm = tracking.querySelector('[aria-pressed="true"]')
+  const defaultAlgorithm = document.querySelector('#hand-mode button')
   let selected
   function selectAlgorithm(button) {
     selected = button
@@ -119,18 +182,17 @@ export function setupPlaytest(search) {
   }
   for (const button of choices) button.onclick = () => selectAlgorithm(button)
   selectAlgorithm(defaultAlgorithm)
-  debug.onclick = () => {
-    debugging = !debugging
-    debug.setAttribute('aria-pressed',String(debugging))
-    tracking.hidden = !debugging
-    flowPanel.hidden = !debugging || !physical
-    if (!debugging) {
-      selectAlgorithm(defaultAlgorithm)
-      selectCream(recipes[0])
-      selectFlow(flows[0])
-    }
-  }
+  const settings = document.querySelector('#experiments')
+  debug.onclick = () => settings.showModal()
+  settings.querySelector('#settings-done').onclick = () => settings.close()
+  settings.querySelector('section').addEventListener('click',event=>{
+    if (event.target.closest('button')) settings.close()
+  },true)
 
+  document.querySelector('#circles-open').onclick = ()=>{
+    history.replaceState({circles:true},'','./')
+    location.reload()
+  }
   document.querySelector('#wafer-open').onclick = ()=>{
     history.replaceState({wafer:true},'','./')
     location.reload()
@@ -157,18 +219,24 @@ export function setupPlaytest(search) {
       if (look) recording.mark('petal-middle',started)
     }
     if (options.free) recording.mark(selected.dataset.algorithm,started)
+    views.hidden = false
+    recording.mark('view-'+mode,started)
+    activeRecording = recording
     showTrace = traceToggle.checked
     recording.mark(showTrace ? 'trace-on' : 'trace-off',started)
-    trail.reset(true,showTrace)
+    trail.reset(showTrace,showTrace)
     return recording
   }
   function finish(recording,manual) {
+    views.hidden = true
+    activeRecording = null
     trail.reset(false)
     report = recording.exportText(performance.now())
     const label = manual ? '手动模拟' : selected.textContent+' · '+recording.samples+' 点'
     summary.textContent = '轨迹 v2 · '+(showTrace ? '有图' : '无图')+' · '+label+(recording.skipped ? ' · 超限截断' : '')
     download.download = 'soft-serve-v2-'+Date.now()+'.txt'
     download.href = URL.createObjectURL(new Blob([report],{type:'text/plain;charset=utf-8'}))
+    review.hidden = manual || !!recording.skipped || !report.includes(",down\n")
     download.hidden = false
     copy.hidden = false
   }
@@ -176,19 +244,21 @@ export function setupPlaytest(search) {
     if (download.hasAttribute('href')) URL.revokeObjectURL(download.href)
     download.removeAttribute('href')
     download.hidden = true
+    review.hidden = true
     report = null
     copy.hidden = true
-    tracking.hidden = !debugging
-    flowPanel.hidden = !debugging || !physical
+    flowPanel.hidden = !physical
     debug.hidden = false
   }
   return {
     begin, finish, reset,
-    hide() { debug.hidden = tracking.hidden = flowPanel.hidden = true },
-    recenter() { trail.reset(true,showTrace) },
-    update(point,time) { if (showTrace) trail.update(point,time) },
+    get extendStream() { return mode==='A' },
+    showView(camera,focus) { showWorkingView(camera,focus,mode) },
+    hide() { debug.hidden = true },
+    recenter() { trail.reset(showTrace,showTrace) },
+    update(point,time,held,volume) { if (showTrace) trail.update(point,time,held,volume) },
     get algorithm() { return selected.dataset.algorithm },
     get physical() { return physical },
-    get flowMode() { return !followToggle.disabled && followToggle.checked ? 'follow' : flowMode }
+    get flowMode() { return flowMode }
   }
 }

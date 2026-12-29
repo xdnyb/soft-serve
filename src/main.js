@@ -98,8 +98,10 @@ ball.visible = false
 cup.add(ball)
 const sample = local && history.state?.wafer ? 'crust' : params?.get('n16')
 const wafer = sample==='crust' || sample==='11' || sample==='12'
-const appearance = wafer || sample==='1' || sample==='2' || sample==='3'
-const tools = local && !appearance ? setupPlaytest(location.search) : null
+const aim = local && history.state?.aim
+const circles = local && history.state?.circles
+const appearance = circles || aim || wafer || sample==='1' || sample==='2' || sample==='3'
+const tools = local && !appearance ? setupPlaytest(location.search,requestDraw) : null
 const shadow = createShadow()
 cup.add(shadow)
 const petals = local && !appearance && params.get('petal')!=='0'
@@ -154,12 +156,13 @@ if (appearance) {
   document.querySelector('footer').hidden = true
   document.querySelector('h1').hidden = true
   document.querySelector('#language').hidden = true
-  const loadView = wafer ? import('./lab/wafer-view.js').then(m=>m.showWafer) : sample!=='1'
+  const loadView = circles ? import('./lab/circle-view.js').then(m=>m.showCircles)
+    : aim ? import('./lab/aim-view.js').then(m=>m.showAim) : wafer ? import('./lab/wafer-view.js').then(m=>m.showWafer) : sample!=='1'
     ? import('./lab/petal-view.js').then(m=>m.showPetals)
     : import('./lab/appearance-view.js').then(m=>m.showAppearance)
   loadView.then(show=>{
     const compare = sample==='3'
-    if (wafer) show(cup,controls,requestDraw,{renderer,cone,lights,shadow,animate},sample)
+    if (circles || aim || wafer) show(cup,controls,requestDraw,{renderer,cone,lights,shadow,animate},sample)
     else show(cup,controls,requestDraw,compare,compare ? lightComparison() : null)
     resize()
   })

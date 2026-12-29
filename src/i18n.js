@@ -10,6 +10,7 @@ const strings = {
   steady: ['握稳手机，正在校准','握穩手機，正在校準','Hold still while we calibrate.'],
   upright: ['请竖起手机再握稳','請直立握穩手機','Hold your phone upright and still.'],
   initial: ['正在校准，请竖直握稳手机约一秒','正在校準，請直立握穩手機約一秒','Hold your phone upright for a second to calibrate.'],
+  aimRotation: ['按下定中心，轻转手腕画圈','按下定中心，輕轉手腕畫圈','Turn your wrist in a circle and hold to pour.'],
   aim: ['按住出料，在身前轻轻移动手机','按住擠出，在身前輕輕移動手機','Hold the button and gently move your phone.'],
   manual: ['模拟模式 · 按住出料键并拖动画圈','模擬模式 · 按住擠出鍵並拖動畫圈','Touch mode · Hold the button and drag in circles.'],
   reset: ['校准','校準','Reset'],

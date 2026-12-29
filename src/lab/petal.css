@@ -114,3 +114,8 @@ body.petals {
 .wafer .petal-panel p { font-size: 13px; font-variant-numeric: tabular-nums; }
 
 .wafer .petal-actions:has(#wafer-bottom) { grid-template-columns: 1fr 1fr 1.45fr; }
+.circle-lab .petal-modes + .petal-modes { margin-top: 6px; }
+.circle-lab .petal-actions { grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
+.circle-lab .petal-actions button { font-size: 14px; height: 44px; }
+.circle-lab #pour-again { background: var(--caramel); color: white; }
+.circle-lab .petal-panel p { margin: 4px 0 8px; font-variant-numeric: tabular-nums; }

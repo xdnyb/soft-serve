@@ -1,3 +1,4 @@
+import { createFollowResponse } from './follow.js'
 import { createPhaseResponse } from './phase.js'
 import { MathUtils, Vector2, Vector3 } from 'three'
 
@@ -82,19 +83,54 @@ function lateralReach(position,velocity) {
 export function trackingOptions(algorithm) {
   // Historical N16.19 recordings only. Braking falsely clipped steady arcs.
   const brakeAssist = algorithm==='brake'
-  const sizeControl = brakeAssist || algorithm==='size'
+  const aim = algorithm==='aim', depth = algorithm==='depth'
+  const directTurn = algorithm==='direct'
+  const follow = algorithm==='follow'
+  const keepAxes = follow || algorithm==='axis'
+  const sizeControl = keepAxes || directTurn || brakeAssist || depth || algorithm==='size'
   const lightStart = sizeControl || algorithm==='light'
   const smoothTurns = lightStart || algorithm==='smooth'
   const natural = smoothTurns || algorithm==='natural'
   const steady = natural || algorithm==='steady'
   const phase = steady || algorithm==='phase'
-  return {brakeAssist,sizeControl,lightStart,smoothTurns,natural,steady,phase,free:phase || algorithm==='free'}
+  return {aim,depth,follow,keepAxes,directTurn,brakeAssist,sizeControl,lightStart,smoothTurns,natural,steady,phase,free:aim || phase || algorithm==='free'}
+}
+
+export const depthGain = 1.25
+
+// A stationary nozzle moves opposite the phone. No translation, orbit
+// detection or speed limiter. The centre stays fixed until recalibration.
+export function aimOffset(pose, inverse, out=new Vector2()) {
+  const d = new Vector3(0,0,-1).applyQuaternion(pose).applyQuaternion(inverse)
+  const gain=.06*180/Math.PI
+  return out.set(-Math.atan2(d.x,-d.z)*gain,Math.atan2(d.y,-d.z)*gain)
+}
+
+function createAimTracker() {
+  let inverse, start
+  const out=new Vector2()
+  function track(event,time,pose) {
+    if (!pose) return null
+    if (!inverse || (track.mode==='校准' && inverse.clone().invert().angleTo(pose)>.045)) {
+      inverse=pose.clone().invert()
+      start=time
+    }
+    if (time-start<550) return null
+    track.mode='朝向'
+    return aimOffset(pose,inverse,out)
+  }
+  // Centre once at the first press. Do not move the centre between pours.
+  track.center=pose=>{ inverse=pose.clone().invert() }
+  return Object.assign(track,{roll:0,yaw:0,circling:false,mode:'校准'})
 }
 
 // Rotate acceleration into the initial horizontal plane. The phone's right
 // edge remains horizontal through a pitch to face-up, unlike its normal.
-export function createFreeTracker({brakeAssist = false, sizeControl = false, lightStart = sizeControl, smoothTurns = lightStart, natural = smoothTurns, steady = natural, phase = steady} = {}) {
-  const response = phase ? createPhaseResponse(steady,natural,smoothTurns,lightStart,sizeControl,brakeAssist) : null
+export function createFreeTracker({aim=false, depth=false, follow=false, keepAxes=false, directTurn=false, brakeAssist = false, sizeControl = false, lightStart = sizeControl, smoothTurns = lightStart, natural = smoothTurns, steady = natural, phase = steady} = {}, onCalibration) {
+  if (aim) return createAimTracker()
+  const scaled=new Vector2()
+  const continuous = follow ? createFollowResponse() : null
+  const response = phase ? createPhaseResponse(steady,natural,smoothTurns,lightStart,sizeControl,brakeAssist,directTurn) : null
   const right = new Vector3(), toward = new Vector3(), edge = new Vector3()
   const normal = new Vector3(), anchor = new Vector3(), world = new Vector3()
   const drift = new Vector2(), bias = new Vector2(), input = new Vector2(), filtered = new Vector2()
@@ -105,7 +141,11 @@ export function createFreeTracker({brakeAssist = false, sizeControl = false, lig
   let xx, zz, heading, raw, last, start, count, calibrated, quiet, pitch, active
   function estimate(dt,strength) {
     const stroke = reach.update(point,track.yaw,track.roll,dt,strength)
-    return response ? response.update(filtered,stroke,dt,reach.weight,active) : stroke
+    const result = response ? response.update(filtered,stroke,dt,reach.weight,active) : stroke
+    // Keep the previous circling cue for camera pitch only. No old
+    // position, angle, or radius is mixed into the new nozzle position.
+    if (continuous) return continuous.update(filtered,dt,active)
+    return depth ? scaled.set(result.x,result.y*depthGain) : result
   }
   function track(event,time,pose,preview=false) {
     const fallback = !valid(event.acceleration)
@@ -117,6 +157,7 @@ export function createFreeTracker({brakeAssist = false, sizeControl = false, lig
     edge.z = 0
     world.set(accel.x,accel.y,accel.z).applyQuaternion(pose)
     if (raw!==fallback || time-last>450) {
+      continuous?.reset()
       response?.reset()
       reach.reset()
       raw=fallback
@@ -154,6 +195,7 @@ export function createFreeTracker({brakeAssist = false, sizeControl = false, lig
         return null
       }
       calibrated=true
+      onCalibration?.({right,toward,bias:bias.clone(),polarity,raw})
       pitch=Math.asin(MathUtils.clamp(normal.z,-1,1))
     }
     // Elevation of the right edge is invariant under pure pitch or yaw.
@@ -215,8 +257,11 @@ export function createFreeTracker({brakeAssist = false, sizeControl = false, lig
     // Energy fades continuously, with no lock to a line or orbit.
     const ratio=(xx-zz)/(xx+zz+.002)
     const strengthAlongAxis=MathUtils.smoothstep(Math.abs(ratio),.70,.94)
-    if (ratio>0) point.y*=1-.9*strengthAlongAxis
-    else point.x*=1-.9*strengthAlongAxis
+    // Phone comparison: retain the common gain, vary only weak-axis rejection.
+    if (!keepAxes) {
+      if (ratio>0) point.y*=1-.9*strengthAlongAxis
+      else point.x*=1-.9*strengthAlongAxis
+    }
     point.multiplyScalar(1-.39*strengthAlongAxis)
     const r=point.length()
     if(r>0) point.setLength(Math.min(1.65,.88*Math.tanh(r/.92)+.14*r))

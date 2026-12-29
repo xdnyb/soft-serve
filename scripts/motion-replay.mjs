@@ -46,14 +46,22 @@ export function replay(text, algorithm, createProbe) {
   // Optional offline experiment before the normal display speed limit.
   let probe = createProbe?.()
   const tracker = ()=>free ? createFreeTracker(options) : createGestureTracker({frameFiltered:true})
-  let pressedAt
+  let pressedAt, aimStarted=false
   let track = tracker(), ready = false, last, maxTargetError = 0, maxShownError = 0
   const frames = [], events = []
   for (const row of rows) {
     const time = start+row.ms
     if (row.type==='E') {
       events.push(row)
-      if (row.event==='down') pressedAt = row.ms
+      if (row.event==='down') {
+        if (options.aim && !aimStarted && view.pose) {
+          track.center(view.pose)
+          point.set(0,0)
+          display.set(0,0)
+          aimStarted=true
+        }
+        pressedAt = row.ms
+      }
       if (row.event==='up') pressedAt = undefined
       if (row.event==='reset') {
         view.calibrate()
@@ -74,7 +82,8 @@ export function replay(text, algorithm, createProbe) {
       },time,view.pose,!!row.preview)
       if (reading) {
         ready = true
-        point.copy(reading)
+        if (options.aim && !aimStarted) point.set(0,0)
+        else point.copy(reading)
         maxTargetError = Math.max(maxTargetError,Math.hypot(point.x-row.targetX,point.y-row.targetZ))
       } else if (ready && track.mode==='校准' && view.pose) {
         probe = createProbe?.()
@@ -89,7 +98,7 @@ export function replay(text, algorithm, createProbe) {
       view.update(camera,time,10.75,0,true,circling)
       if (row.manual) point.set(row.targetX,row.targetZ)
       const target = free ? point : orbit(point,dt,circling)
-      if (row.manual) display.copy(point)
+      if (row.manual || options.aim) display.copy(point)
       else advanceGesture(display,probe && ready ? probe(target,dt) : target,dt,20)
       servingOffset(display,row.manual ? 0 : free ? track.yaw : view.yaw,result,phase)
       const sourceX = result.x

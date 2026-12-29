@@ -1,0 +1,30 @@
+#camera-lab {
+  width: min(92vw, 460px);
+  border: none;
+  padding: 0;
+  text-align: center;
+  color: var(--cocoa);
+  max-height: 92dvh;
+}
+#camera-lab::backdrop { background: white; }
+#camera-lab header { display: flex; align-items: center; justify-content: space-between; font-size: 17px; }
+#camera-lab button { width: auto; padding: 0 14px; border-radius: 24px; background: #f8f1e9; color: var(--caramel-pressed); font-size: 15px; }
+#camera-lab canvas {
+  width: min(88vw, 46dvh, 420px);
+  height: auto;
+  margin: 16px auto;
+  border: 1px solid #ebded2;
+  border-radius: 20px;
+  background: linear-gradient(#efe7df 1px,transparent 1px),linear-gradient(90deg,#efe7df 1px,transparent 1px),#fffcf8;
+  background-size: 10% 10%;
+}
+#camera-lab p { line-height: 1.6; }
+#camera-lab #camera-start { background: var(--caramel); color: white; width: 60%; margin: 12px auto; font-weight: bold; }
+#camera-lab small { color: #795f50; }
+#camera-lab video { position: absolute; top: 0; left: 0; opacity: 0; width: 2px; height: 2px; pointer-events: none; }
+#camera-lab nav { display: flex; justify-content: center; gap: 6px; margin-top: 8px; }
+#camera-lab nav button { padding: 0 20px; font-size: 14px; }
+#camera-lab nav [aria-pressed=true] { background: var(--cocoa); color: white; }
+#camera-lab section:first-of-type canvas { height: min(46dvh, 86vw, 470px); width: auto; background: #242321; }
+#camera-lab section { line-height: 1.6; }
+#camera-lab p { margin: 8px auto; }

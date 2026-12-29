@@ -298,3 +298,49 @@ test('brake assist limits travel in the old direction through a physical reversa
     }
   }
 })
+
+test('direct turn preserves mirrored responses and releases the old direction sooner on a sharp reversal',()=>{
+  function measure(mode,sign) {
+    const step=simulateTracker(trackingOptions(mode),60)
+    let angle=0, previous, arc=0, maximum=0
+    for (let i=-300;i<=24;i++) {
+      const u=Math.min(1,Math.max(0,i/12+.5))
+      const w=sign*2*Math.PI/1.65
+      const v=w*Math.cos(Math.PI*u), a=-w*Math.PI/.2*Math.sin(Math.PI*u)
+      angle+=v/60
+      const c=Math.cos(angle),s=Math.sin(angle)
+      const p=step(.05*(-v*v*c-a*s),.05*(-v*v*s+a*c))
+      if (i>0) {
+        arc+=sign*Math.atan2(previous.cross(p),previous.dot(p))
+        maximum=Math.max(maximum,arc)
+      }
+      previous=p
+    }
+    return maximum
+  }
+  const direct=measure('direct',1)
+  assert.ok(Math.abs(direct-measure('direct',-1))<1e-6)
+  assert.ok(direct<measure('size',1)-.2)
+})
+
+test('phone axis experiment preserves shallow arcs without adding depth to a straight stroke',()=>{
+  function aspect(mode,period,depth,sign=1) {
+    const step=simulateTracker(trackingOptions(mode),60)
+    const n=period*60, w=2*Math.PI/period, a=.05*w*w
+    const points=[]
+    for (let i=0;i<5*n;i++) {
+      const p=step(a*Math.cos(w*i/60),sign*depth*a*Math.sin(w*i/60))
+      if (i>=4*n) points.push(p)
+    }
+    const span=k=>Math.max(...points.map(p=>p[k]))-Math.min(...points.map(p=>p[k]))
+    return span('y')/span('x')
+  }
+  for (const sign of [-1,1]) {
+    const ratio=aspect('axis',1.2,.2,sign)
+    assert.ok(ratio>.17 && ratio<.27)
+    assert.ok(ratio>aspect('size',1.2,.2,sign)*2)
+    assert.ok(aspect('axis',2,.5,sign)>aspect('axis',2,.4,sign))
+  }
+  assert.ok(aspect('axis',2,0)<1e-6)
+  assert.ok(Math.abs(aspect('axis',2,1)-aspect('size',2,1))<1e-6)
+})

@@ -27,8 +27,8 @@ test('Pages excludes the lab and recording tools, phone builds retain them', asy
     assert.doesNotMatch(page,/photo-scroll/)
     assert.match(page,/单指拖动旋转，双指缩放/)
     assert.doesNotMatch(page,/开启体感|复位视角|view-mode/)
-    assert.doesNotMatch(page+scripts,/brake-toggle|换向辅助/)
-    for (const text of ['换成三圈','奶油造型对照','测三档帧率','测四档帧率','材质对照','切换亮泽与原版材质','成品边缘对照','威化实验','威化材质对照','粗菱格','按住看细边','按住看柔光','B 淡彩','C 柔光','D 亮泽','看筒底','float facingKey','petal-middle','奶油对照','调试模式','奶油实验室','跟手铺料','落点俯视图','复制轨迹','保存文件','Soft Serve v2','soft-serve-v2-']) {
+    assert.doesNotMatch(page+scripts,/brake-toggle|换向辅助|跟手铺料|自适应出料/)
+    for (const text of ['换成三圈','奶油造型对照','测三档帧率','测四档帧率','材质对照','切换亮泽与原版材质','成品边缘对照','标准圆实验','威化实验','减法实验','同一次顺时针画圈','摄像头实验','getUserMedia','威化材质对照','粗菱格','按住看细边','按住看柔光','B 淡彩','C 柔光','D 亮泽','看筒底','float facingKey','petal-middle','奶油对照','调试模式','奶油实验室','前后 ×1.25','纯旋转','自由转向','连续跟手','上版大小圈','原地挤压','C 正俯视','转向回看','落点俯视图','喷口投影','投影在筒外','复制轨迹','保存文件','Soft Serve v2','soft-serve-v2-']) {
       assert.equal((page+scripts).includes(text),mode==='phone',mode+' '+text)
     }
   }

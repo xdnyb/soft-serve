@@ -14,7 +14,7 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
   const start = document.querySelector('#trial')
   const title = document.querySelector('h1')
   const footer = document.querySelector('footer')
-  let recording, orientationSample, options, physical
+  let recording, orientationSample, options, physical, aimStarted
   const newTracker = () => options.free ? createFreeTracker(options) : createGestureTracker({frameFiltered:true})
   const home = document.querySelector('#home')
   const status = document.querySelector('#status')
@@ -51,7 +51,7 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
   function enableDispensing() {
     dispense.disabled = false
     dispense.textContent = t('hold')
-    status.textContent = manual ? t('manual') : t('aim')
+    status.textContent = manual ? t('manual') : t(options.aim?'aimRotation':'aim')
   }
   const point = new Vector2()
   const display = new Vector2()
@@ -102,6 +102,12 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
   }
   function press(id) {
     if (!ready || finished || owner !== undefined) return
+    if (!manual && options.aim && !aimStarted && view.pose) {
+      track.center(view.pose)
+      point.set(0,0)
+      display.set(0,0)
+      aimStarted=true
+    }
     owner = id
     recording?.mark("down",performance.now())
     last = performance.now()
@@ -153,6 +159,7 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     const previousRoll = track.roll
     const previousYaw = track.yaw
     const reading = track(event,now,view.pose,preview)
+    if (reading && options.aim && !aimStarted) reading.set(0,0)
     recording?.sample(now,event,preview,reading ? track.mode : '校准',track.circling,reading ?? point)
     if (!reading) {
       if (track.mode === '校准' && view.pose) {
@@ -251,7 +258,7 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     options = trackingOptions(tools?.algorithm ?? 'size')
     physical = tools?.physical ?? true
     contact.set(0,0)
-    manual = ready = finished = false
+    aimStarted = manual = ready = finished = false
     recenter.hidden = true
     if (canObserve) window.addEventListener('deviceorientation',orient)
     point.set(0,0)
@@ -260,11 +267,7 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     reveal = undefined
     lastFrame = undefined
     dispense.textContent = t('hold')
-    const experiment = (import.meta.env?.DEV || import.meta.env?.MODE==='phone') &&
-      new URLSearchParams(location.search).get('still')
-    const selected = tools?.flowMode ?? 'adaptive'
-    const trial = experiment==='2' ? 'settle' : experiment==='1' ? 'dwell' : null
-    const flowMode = selected==='adaptive' && trial ? trial : selected
+    const flowMode = tools?.flowMode ?? 'fixed10'
     recording = tools?.begin(options,flowMode,look)
     take?.reset(physical,flowMode,look)
     cream = physical ? createPhysicalCream(flowMode,{look}) : createCream({meshInterval:1/30})
@@ -329,25 +332,27 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     }
     const follow = !manual
     const target = options.free ? point : orbit(point,dt,circling)
-    if (follow && advanceGesture(display,target,dt,20)) draw()
+    if (follow && options.aim) display.copy(target)
+    else if (follow && advanceGesture(display,target,dt,20)) draw()
     const yaw = follow && view.active ? (options.free ? track.yaw : view.yaw) : 0
     servingOffset(follow ? display : point,yaw,offset,options.phase)
     const roll = follow && options.free && ready ? gripRoll(track.roll,cream.height) : 0
     lean(roll)
     const frame = frameDispenser(camera,offset,controls.target.y,cream.height,contact,yaw,roll,pourLevel(cream.height))
-    tools?.update(contact,time)
     ball.visible = ready && !cream.started && owner === undefined
     if (ball.visible) ball.position.set(contact.x,1.55,contact.y)
     const held = owner !== undefined
     if (physical || held) {
       const seconds = (held ? time-last : dt)/1000
-      cream.step(contact,seconds,held,frame)
+      cream.step(contact,seconds,held,frame,tools?.extendStream)
       take?.pour(contact,seconds,held,frame,cream.height)
       last = time
       if (physical && held && !cream.pouring) release()
       if (cream.moving || owner !== undefined) draw()
     }
+    tools?.update(contact,time,held,cream.volume)
     if (physical) updateMilk?.(cream,time,held)
+    tools?.showView(camera,focus)
     recording?.frame(time,manual,ready,owner !== undefined,point,follow ? display : point,
       yaw,camera.rotation.x,contact,cream.height)
     return false

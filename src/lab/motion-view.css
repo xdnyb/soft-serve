@@ -1,0 +1,24 @@
+#motion-lab {
+  width: min(92vw, 460px);
+  border: none;
+  padding: 0;
+  text-align: center;
+  color: var(--cocoa);
+  max-height: 92dvh;
+}
+#motion-lab::backdrop { background: white; }
+#motion-lab header { display: flex; align-items: center; justify-content: space-between; font-size: 17px; }
+#motion-lab button { width: auto; padding: 0 14px; border-radius: 24px; background: #f8f1e9; color: var(--caramel-pressed); font-size: 15px; }
+#motion-lab canvas {
+  width: min(88vw, 46dvh, 420px);
+  height: auto;
+  margin: 16px auto;
+  border: 1px solid #ebded2;
+  border-radius: 20px;
+  background: linear-gradient(#efe7df 1px,transparent 1px),linear-gradient(90deg,#efe7df 1px,transparent 1px),#fffcf8;
+  background-size: 10% 10%;
+}
+#motion-lab input[type=range] { width: 85%; accent-color: #008365; }
+#motion-lab #measure { background: var(--caramel); color: white; width: 60%; margin: 12px auto; font-weight: bold; }
+#motion-lab label { color: #b65025; display: inline-flex; align-items: center; min-height: 32px; }
+#motion-lab label input { accent-color: #b65025; }

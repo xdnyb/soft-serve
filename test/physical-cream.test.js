@@ -6,6 +6,7 @@ import { createPhysicalCream, ServingModel } from '../src/physical-cream.js'
 import { coneScale, lipY } from '../src/lab/cone-contact.js'
 import { defaults, limit, step } from '../src/lab/rod.js'
 import { creamSurface, sides } from '../src/lab/surface.js'
+import { simulateHand } from '../scripts/compare-hand.mjs'
 
 test('the tilted cone and lab agree on the vertical axis at every height',()=>{
   const m = new ServingModel()
@@ -346,4 +347,80 @@ test('follow pour preserves stationary folds and reduces backtracking on a slow 
   const previous=pour('adaptive',true), follow=pour('follow',true)
   assert.ok(follow.volume<previous.volume)
   assert.ok(backtracking(follow)<backtracking(previous))
+})
+
+test('holding one spot leaves less room to stack, without reducing the pour or setting a ceiling',()=>{
+  const [old,packed]=['fixed10','fixed10-pack'].map(mode=>new ServingModel(mode))
+  for (const model of [old,packed]) model.press()
+  for (let i=0;i<504;i++) {
+    for (const model of [old,packed]) model.advance(1/60)
+    if (i<132) assert.equal(packed.settings.gap,old.settings.gap)
+  }
+  assert.ok(packed.nozzle<old.nozzle-2)
+  const before=packed.nozzle
+  for (const model of [old,packed]) {
+    model.advance(.2)
+    model.release()
+    model.advance(1)
+    assert.ok(Math.abs(model.volume-86)<1e-6)
+    assert.equal(model.discardedVolume,0)
+  }
+  assert.ok(packed.nozzle>before)
+  assert.ok(packed.height<old.height)
+  assert.equal(packed.stillTime,0)
+  packed.clear()
+  assert.equal(packed.nozzle,old.initialGap)
+})
+
+test('a slow starting circle keeps normal lift as soon as the hand tracker detects travel',()=>{
+  const [old,packed]=['fixed10','fixed10-pack'].map(mode=>new ServingModel(mode))
+  const samples=simulateHand('follow',{r:.03,hz:60,period:3})
+  for (const {p} of samples.slice(0,240)) {
+    for (const model of [old,packed]) {
+      model.move(p,0)
+      model.press()
+      model.advance(1/60)
+    }
+    assert.equal(packed.settings.gap,old.settings.gap)
+  }
+})
+
+test('a short pause preserves the moving arc and a longer hold clears on resuming movement',()=>{
+  const [old,packed]=['fixed10','fixed10-pack'].map(mode=>new ServingModel(mode))
+  for (let i=0;i<240;i++) {
+    const a=Math.PI*(i<90 ? i : Math.max(90,i-36))/60
+    for (const model of [old,packed]) {
+      model.move(new Vector2(.55*Math.cos(a),.55*Math.sin(a)),0)
+      model.press()
+      model.advance(1/60)
+    }
+    assert.equal(packed.nozzle,old.nozzle)
+    assert.equal(packed.height,old.height)
+  }
+  packed.advance(3)
+  assert.ok(packed.stillTime>1.7)
+  for (let i=1;i<=60;i++) {
+    const a=Math.PI*(203+i)/60
+    packed.move(new Vector2(.55*Math.cos(a),.55*Math.sin(a)),0)
+    packed.advance(1/60)
+  }
+  assert.equal(packed.stillTime,0)
+  assert.ok(Number.isFinite(packed.height))
+})
+
+for (const [mode,flow] of [['fixed10-pack',10],['fixed10',10],['fixed11',11],['fixed',12]]) test(`${mode} delivers ${flow} mL/s at rest, on arcs and through reversals`,()=>{
+  for (const rate of [0,1,6]) {
+    const m=new ServingModel(mode)
+    m.press()
+    for (let i=0;i<180;i++) {
+      const a=rate*Math.min(i,180-i)/60
+      m.move(new Vector2(.55*Math.sin(a),.55*Math.cos(a)),0)
+      m.advance(1/60)
+      assert.equal(m.settings.flow,flow)
+    }
+    assert.ok(Math.abs(m.volume-3*flow)<1e-6)
+    m.release()
+    m.advance(.3)
+    assert.ok(Math.abs(m.volume-3*flow)<1e-6)
+  }
 })
