@@ -311,3 +311,32 @@ export function drawReceipt(ctx,layout,photo,data,inverted=false) {
   text(ctx,'xdnyb.github.io/soft-serve/',540,base+910,29,'center',mono,500,'#85837e')
   ctx.restore()
 }
+
+// The moving ticket has a fixed 9:16 composition. Cache the ink separately
+// so only the small print crosses the rotating cone, never the large angle.
+export function drawMovieReceipt(back,front,data,scale) {
+  const copy = labels[data.lang] ?? labels['zh-CN']
+  const base = 1034
+  back.save()
+  back.scale(scale,scale)
+  paper(back,base,scale)
+  header(back,copy)
+  direction(back,data,copy,false)
+  rule(back,base+560,true)
+  back.fillStyle = ink
+  drawWordmark(back,122,1637,836,153)
+  text(back,'xdnyb.github.io/soft-serve/',540,1831,31,'center',mono,500,ink)
+  back.translate(540,1486)
+  back.scale(1,.112)
+  const shadow = back.createRadialGradient(3,0,0,3,0,170)
+  shadow.addColorStop(0,'#58300d38')
+  shadow.addColorStop(.5,'#58300d13')
+  shadow.addColorStop(1,'#58300d00')
+  back.fillStyle = shadow
+  back.fillRect(-172,-172,350,344)
+  back.restore()
+  front.save()
+  front.scale(scale,scale)
+  details(front,base,data,copy)
+  front.restore()
+}

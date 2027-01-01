@@ -26,7 +26,7 @@ test('Pages excludes the lab and recording tools, phone builds retain them', asy
     assert.match(page,/保存与分享/)
     assert.match(page,/分享图片/)
     assert.match(page,/id="download-card" download/)
-    assert.match(page,/制作 10 秒影片/)
+    assert.match(page,/制作小票影片/)
     assert.match(page,/<details class="locale" id="language"/)
     assert.doesNotMatch(page,/<select/)
     assert.doesNotMatch(page,/photo-scroll/)

@@ -1,6 +1,6 @@
-import { t, titleParts } from './i18n.js'
+import { t } from './i18n.js'
 import { Box3, Matrix4, OrthographicCamera, Vector2, Vector3 } from 'three'
-import { gameQR } from './game-qr.js'
+import { spinSeconds } from './spin.js'
 import { coneScale } from './lab/cone-contact.js'
 import { drawReceipt, receiptLayout } from './receipt.js'
 
@@ -8,11 +8,17 @@ import { drawReceipt, receiptLayout } from './receipt.js'
 // The live surface reuses large buffers. Unused triangles can still contain
 // an old stream or a spill, so only measure the current draw range.
 export function photoBounds(cup, camera, shadow, stats={}) {
-  cup.updateWorldMatrix(true,true)
   const view = new Matrix4().makeRotationFromQuaternion(camera.quaternion).invert()
+  const bounds = new Box3()
+  measureCup(cup,shadow,stats,point=>bounds.expandByPoint(point.applyMatrix4(view)))
+  return bounds
+}
+
+export function measureCup(cup,shadow,stats,visit) {
+  cup.updateWorldMatrix(true,true)
   let top = -Infinity, base = Infinity
   stats.totalFaces = 0
-  const point = new Vector3(), bounds = new Box3()
+  const point = new Vector3()
   cup.traverseVisible(mesh => {
     if (!mesh.isMesh || mesh === shadow) return
     const {attributes:{position},index,drawRange} = mesh.geometry
@@ -25,11 +31,10 @@ export function photoBounds(cup, camera, shadow, stats={}) {
       point.fromBufferAttribute(position,vertex).applyMatrix4(mesh.matrixWorld)
       top = Math.max(top,point.y)
       base = Math.min(base,point.y)
-      bounds.expandByPoint(point.applyMatrix4(view))
+      visit(point)
     }
   })
   stats.height = Math.round((top-base)*coneScale*10) // mm in the upright model, independent of the camera
-  return bounds
 }
 
 export function photoLayout(bounds, requestedWidth=1200) {
@@ -38,32 +43,6 @@ export function photoLayout(bounds, requestedWidth=1200) {
   // One transparent pixel around the photographed silhouette for antialiasing.
   const span = Math.max(size.x,size.y*layout.photoWidth/layout.photoHeight)
   return {...layout, span:span*(1+2/layout.photoWidth)}
-}
-
-// The video keeps its compact end strip instead of shrinking a full receipt.
-export function drawCaption(ctx,width,height) {
-  const unit = Math.floor(.21*width/gameQR.length)
-  const side = unit*gameQR.length
-  const left = Math.round(.95*width)-side, top = height-Math.round((.25*width+side)/2)
-  ctx.fillStyle = '#131313'
-  gameQR.forEach((row,y) => {
-    for (let x=0;x<row.length;x++) {
-      if (row[x]==='1') ctx.fillRect(left+x*unit,top+y*unit,unit,unit)
-    }
-  })
-  ctx.fillStyle = '#d6d6d6'
-  ctx.fillRect(.07*width,height-.25*width,.86*width,Math.ceil(width/650))
-  const size = Math.round(.047*width)
-  ctx.font = '800 '+size+'px system-ui, sans-serif'
-  let x = width*.07
-  for (const {text,accent} of titleParts()) {
-    ctx.fillStyle = accent ? '#353535' : '#131313'
-    ctx.fillText(text,x,height-width*.132)
-    x += ctx.measureText(text).width + (text==='?' ? .16 : .035)*size
-  }
-  ctx.fillStyle = '#353535'
-  ctx.font = Math.round(.03*width)+'px system-ui, sans-serif'
-  ctx.fillText(t('scan'),width*.07,height-width*.075)
 }
 
 function renderPhoto({renderer,scene,camera,aimLights,shadow},bounds,layout,ctx) {
@@ -199,7 +178,7 @@ export function setupShare(view) {
       image.src = item.url
       options.forEach((button,i)=>button.setAttribute('aria-pressed',String(Boolean(i)===inverted)))
     }
-    message.textContent = filming ? 'MP4 · 9:16 · 10 s' : longPress ? '' : t('saveHint')
+    message.textContent = filming ? 'MP4 · 9:16 · '+spinSeconds+' s' : longPress ? '' : t('saveHint')
     download.href = item.url
     download.download = item.name
     download.hidden = false
@@ -207,7 +186,7 @@ export function setupShare(view) {
     meter.hidden = true
     download.querySelector('span').textContent = t(filming ? 'downloadMovie' : 'downloadPhoto')
     movie.querySelector('span').textContent = t(clip ? 'videoTab' : 'makeMovie')
-    formats.hidden = !view.take?.ready || !globalThis.VideoEncoder
+    formats.hidden = !view.take?.receipt?.samples || !globalThis.VideoEncoder
     send.querySelector('span').textContent = t(filming ? 'shareMovie' : longPress ? 'systemShare' : 'sharePhoto')
     send.hidden = true
     if (navigator.share && navigator.canShare && typeof File === 'function') {
@@ -277,7 +256,12 @@ export function setupShare(view) {
   }
   movie.onclick = async () => {
     if (printing) return
-    if (clip) return show(clip)
+    if (clip) {
+      show(clip)
+      video.currentTime = 0
+      video.play().catch(()=>{})
+      return
+    }
     if (encoding) return
     if (!globalThis.VideoEncoder) {
       message.textContent = t('unsupported')

@@ -127,7 +127,7 @@ let aimLights = setupLights(lights)
 const milk = useMilk
   ? liveMilk({renderer,lights,cone,shadow,resize},tools,refine,requestDraw) : null
 const look = milk?.look ?? (petals ? ()=>livePetals(refine) : undefined)
-const take = createTake()
+const take = createTake({recordSteps:false})
 const updateServing = appearance ? ()=>true : setupServing(cup, controls, requestDraw, reset, ball, tools, take, look, milk?.update)
 // The 100dvh layout can settle after pageshow without a window resize.
 new ResizeObserver(resize).observe(canvas)

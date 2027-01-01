@@ -4,11 +4,11 @@ export const movieSeconds = 10
 export const revealMs = 2650
 const makingMs = movieSeconds*1000-revealMs
 
-export function createTake() {
+export function createTake({recordSteps=true}={}) {
   const steps = []
   let elapsed, idle, sealed, settings, firstVisible, receipt
   // Sample the simulated contact only while dispensing. Keep this small even
-  // when the movie reaches its frame limit. Never retain raw sensor events.
+  // when the optional physics replay reaches its frame limit. Never retain raw sensor events.
   let samples, stride, stroke, trace
   function reset(physical,flowMode,look) {
     steps.length = elapsed = idle = 0
@@ -38,7 +38,7 @@ export function createTake() {
         }
         trace.push({x:point.x,y:point.y,stroke})
       }
-      if (sealed || (!steps.length && !held)) return
+      if (!recordSteps || sealed || (!steps.length && !held)) return
       const ms = Math.max(0,Math.min(dt*1000,80))
       if (held) idle = 0
       elapsed += held ? ms : Math.min(ms,Math.max(0,700-idle))

@@ -2,20 +2,70 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Group, Mesh, BoxGeometry, PerspectiveCamera, Vector3, BufferGeometry, Float32BufferAttribute } from 'three'
 import { createCone } from '../src/cone.js'
-import { photoBounds, photoLayout, captureReceipt, drawCaption, setupShare } from '../src/share.js'
+import { photoBounds, photoLayout, captureReceipt, setupShare } from '../src/share.js'
+
+import { drawMovieReceipt } from '../src/receipt.js'
+import { spinPose, spinSeconds } from '../src/spin.js'
+import { spinCamera } from '../src/movie.js'
+import { createTake } from '../src/replay.js'
 
 const measureText = text => ({width:text.length*32})
 const receiptData = {date:'2026.12.31',time:'16:35',angle:null,samples:50,path:[],breaks:[]}
 
-test('movie captions use the compact Chinese title with accent punctuation', () => {
-  const parts = []
-  drawCaption({fillRect(){},measureText,
-    fillText(text,x){parts.push({text,x,color:this.fillStyle})}
-  },720,1280)
-  assert.deepEqual(parts.slice(0,-1).map(p=>p.text),['冰','?','冰冰冰','!'])
-  assert.equal(parts[1].color,parts[3].color)
-  assert.notEqual(parts[0].color,parts[1].color)
-  assert.ok(parts[2].x > parts[1].x + measureText('?').width)
+test('the movie draws the angle behind the cone and the details over it without a QR', t => {
+  const back = mockPrint(t), front = {...back}
+  const title = [], details = []
+  back.fillText = text=>title.push(text)
+  front.fillText = text=>details.push(text)
+  back.fillRect = (x,y,w,h)=>assert.ok(y<1594 || w>50 || h>50,'no QR modules below the tear')
+  drawMovieReceipt(back,front,{...receiptData,lang:'zh-CN'},1)
+  assert.deepEqual(title.slice(0,5),['冰','?','冰冰冰','!','手作香草甜筒'])
+  assert.ok(title.includes('xdnyb.github.io/soft-serve/'))
+  assert.ok(details.includes('出料时长'))
+  assert.ok(!title.includes('出料时长'))
+})
+
+test('one spin enters and leaves an empty frame with a small downward anticipation', () => {
+  for (const fps of [60,30]) {
+    const frames = spinSeconds*fps
+    const poses = Array.from({length:frames},(_,n)=>spinPose(n/(frames-1)))
+    assert.ok(poses[0].y-poses[0].blur/2>1920)
+    assert.ok(poses.at(-1).y+poses.at(-1).blur/2 < -1920)
+    assert.ok(poses.every((p,i)=>!i || p.yaw<poses[i-1].yaw))
+    assert.ok(poses[1].blur>100 && poses.at(-2).blur>100)
+  }
+  const at = n=>spinPose(n/113)
+  assert.equal(at(57).y,0)
+  assert.ok(at(57).blur<2)
+  assert.equal(at(98).y-at(88).y,105)
+  assert.ok(at(103).y<at(98).y && at(110).y<at(103).y-700)
+})
+
+test('movie frames an off-centre serving throughout the spin without mutating the cup',()=>{
+  const cup = new Group(), stats = {}
+  const peak = new Mesh(new BoxGeometry(1,6,1))
+  peak.position.set(1,2,1)
+  cup.add(createCone(),peak)
+  const {camera,width,height} = spinCamera(cup,stats,1)
+  assert.equal(cup.rotation.y,0)
+  assert.ok(width<height && stats.height>100)
+  camera.updateMatrixWorld()
+  for (let i=0;i<12;i++) {
+    cup.rotation.y = i*Math.PI/6
+    const bounds = photoBounds(cup,camera)
+    assert.ok(bounds.max.x<camera.right && bounds.min.x>camera.left)
+    assert.ok(bounds.max.y<camera.position.y*Math.cos(camera.rotation.x)+camera.position.z*Math.sin(camera.rotation.x)+camera.top)
+  }
+})
+
+test('the finished ticket retains its statistics without recording physics steps',()=>{
+  const take = createTake({recordSteps:false})
+  take.reset()
+  take.pour({x:1,y:2},1/60,true,{roll:0},2)
+  take.complete({angle:0},new Date())
+  assert.equal(take.receipt.samples,1)
+  assert.deepEqual(take.receipt.path,[[1,2]])
+  take.playback({})(1)
 })
 
 test('only visible active triangles determine framing, independent of zoom', () => {
