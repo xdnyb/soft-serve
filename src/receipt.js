@@ -1,7 +1,8 @@
 import { gameQR } from './game-qr.js'
+import { drawReceiptValue, receiptSans as sans } from './receipt-type.js'
+import { drawWordmark } from './receipt-wordmark.js'
 
 const ink = '#171615'
-const sans = '"PingFang SC",system-ui,sans-serif'
 const mono = 'Menlo,"SF Mono",monospace'
 const labels = {
   'zh-CN': {
@@ -237,43 +238,37 @@ function product(ctx,photo,layout) {
   ctx.restore()
 }
 
-function details(ctx,y,data,copy) {
-  text(ctx,data.date,110,y-17,33,'left',mono,650)
-  text(ctx,data.time,970,y-17,33,'right',mono,650)
-  rule(ctx,y+43)
+export function receiptValues(data) {
+  const copy = labels[data.lang] ?? labels['zh-CN']
   const unit = (n,suffix,decimals=0) => Number.isFinite(n)
     ? n.toLocaleString('en-US',{minimumFractionDigits:decimals,maximumFractionDigits:decimals})+(suffix ? ' '+suffix : '')
     : '—'
-  const values = [
+  return [
     unit(data.seconds,'s',2), unit(data.samples,copy.point),
     unit(data.caughtMl,'mL'), unit(data.lostMl,'mL'),
     unit(data.height,'mm'), unit(data.totalFaces,copy.face), copy.total
   ]
+}
+
+function details(ctx,y,data,copy) {
+  ctx.fillStyle = ink
+  drawReceiptValue(ctx,data.date,110,y-17,33,{left:true,bold:true})
+  drawReceiptValue(ctx,data.time,970,y-17,33,{bold:true})
+  rule(ctx,y+43)
+  const values = receiptValues(data)
   rule(ctx,y+445,true)
   copy.rows.forEach((key,i)=>{
     const center = y+(i===6 ? 494 : 89+i*61)
     const start = 110+text(ctx,key,110,center,37)+24
-    const end = 970-text(ctx,values[i],970,center,37,'right',mono)-22
+    const end = 970-drawReceiptValue(ctx,values[i],970,center,37)-22
     for (let x=start; x<end; x+=13) ctx.fillRect(x,center+6,3.4,3.4)
   })
 }
 
 function stub(ctx,y,copy,scale) {
   rule(ctx,y,true)
-  ctx.save()
-  // Normalize the wordmark's ink bounds, independent of installed fonts.
-  ctx.font = '900 180px Impact,"Arial Black",sans-serif'
-  ctx.textAlign = 'left'
-  ctx.textBaseline = 'alphabetic'
-  const word = 'SOFT SERVE'
-  const m = ctx.measureText(word)
-  ctx.translate(112,y+49)
-  ctx.scale(594/(m.actualBoundingBoxLeft+m.actualBoundingBoxRight),106/(m.actualBoundingBoxAscent+m.actualBoundingBoxDescent))
-  ctx.lineWidth = 3
-  ctx.fillStyle = ctx.strokeStyle = ink
-  ctx.strokeText(word,m.actualBoundingBoxLeft,m.actualBoundingBoxAscent)
-  ctx.fillText(word,m.actualBoundingBoxLeft,m.actualBoundingBoxAscent)
-  ctx.restore()
+  ctx.fillStyle = ink
+  drawWordmark(ctx,114,y+48,590.4,108)
   text(ctx,copy.scan,112,y+214,38,'left',sans,650)
   ctx.strokeStyle = ink
   ctx.lineWidth = 5
