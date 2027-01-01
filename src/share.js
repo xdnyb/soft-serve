@@ -145,9 +145,12 @@ export function setupShare(view) {
   const actions = dialog.querySelector('#share-actions')
   // Opt in per link. Never change the normal receipt flow or persist the trial.
   const ua = navigator.userAgent
-  const wechat = new URLSearchParams(globalThis.location?.search).get('wechat')==='1'
+  const params = new URLSearchParams(globalThis.location?.search)
+  const wechat = params.get('wechat')==='1'
     && /\bMicroMessenger\//i.test(ua) && !/wxwork|miniProgram|WindowsWechat|MacWechat/i.test(ua)
     && globalThis.__wxjs_environment !== 'miniprogram'
+  const tim = params.get('tim')==='1' && /\b(iPhone|iPad|iPod)\b/i.test(ua)
+    && /\bTIM(?:\b|_)/i.test(ua) && !/MicroMessenger/i.test(ua)
   const send = dialog.querySelector('#send-card')
   const download = dialog.querySelector('#download-card')
   const movie = dialog.querySelector('#movie')
@@ -172,6 +175,11 @@ export function setupShare(view) {
   if (wechat) {
     image.setAttribute('data-wechat','')
     image.setAttribute('aria-describedby','press-instruction save-hint')
+  }
+  if (tim) {
+    image.setAttribute('data-tim','')
+    // The receipt looks identical. Confirm trial activation outside the image.
+    document.title = t('title')+' · TIM'
   }
 
   function asset(blob,extension) {

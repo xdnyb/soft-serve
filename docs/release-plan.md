@@ -101,7 +101,7 @@ N13 为前一轮线上基准。N14 未通过真机验收。N16.3 静态中间版
 
 ## Handoff · 下次从哪里继续
 
-**下次先查[小票保存与分享](playtest.md#小票保存与分享)。** 优先验证 Android QQ 保存和发送，复测 iOS 微信长按后的灰边，保留 Safari 分享到微信的成功路径。再检查票尾字标、完成按钮和高筒取景。[微信方案 B](https://xdnyb.github.io/soft-serve/?wechat=1&lang=zh-CN)与[普通入口](https://xdnyb.github.io/soft-serve/?lang=zh-CN)要分开记录。
+**下次先查[小票保存与分享](playtest.md#小票保存与分享)。** 用 iOS TIM 对照[测试入口](https://xdnyb.github.io/soft-serve/?tim=1&lang=zh-CN)与[普通入口](https://xdnyb.github.io/soft-serve/?lang=zh-CN)，确认纸面可保存、外侧灰底不再触发失败菜单。[微信方案 B](https://xdnyb.github.io/soft-serve/?wechat=1&lang=zh-CN)已获真机反馈通过，保持独立。保留 Safari 分享到微信的成功路径。接着查 Android QQ 保存、发送和票尾字标，再看完成按钮和高筒取景。
 
 ### 本轮已定
 

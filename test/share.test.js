@@ -248,6 +248,44 @@ test('ordinary WeChat entry never opts into the long-press trial',async t=>{
   }
 })
 
+test('iOS TIM trial fits the image and preserves the standard actions and original PNG',async t=>{
+  openTestLink(t,'?tim=1&lang=zh-CN')
+  t.mock.getter(navigator,'userAgent',()=> 'Mozilla/5.0 (iPhone) Mobile QQ/8.9 TIM/3.5')
+  const fixture = shareFixture(t)
+  const {view,elements,prints} = fixture
+  setupShare(view)
+  await elements['#share'].onclick()
+  assert.match(document.title,/ · TIM$/)
+  assert.equal(elements.img['data-tim'],'')
+  assert.equal(elements.img['data-wechat'],undefined)
+  assert.equal(elements['#wechat-hint'].hidden,true)
+  assert.equal(elements['#share-actions'].hidden,false)
+  assert.equal(elements['#send-card'].textContent,'分享图片')
+  assert.equal(elements['#download-card'].href,elements.img.src)
+  await elements['#send-card'].onclick()
+  assert.equal(await fixture.shared.text(),await prints[0].text())
+  elements['#close-card'].onclick()
+})
+
+test('TIM trial requires both the opt-in link and an iOS TIM identifier',async t=>{
+  openTestLink(t)
+  const {view,elements} = shareFixture(t)
+  let agent
+  t.mock.getter(navigator,'userAgent',()=>agent)
+  for (const [ua,search] of [
+    ['iPhone TIM/3.5',''], ['iPhone TIM/3.5','?wechat=1'], ['iPhone TIM/3.5','?tim=10'],
+    ['iPhone QQ/8.9','?tim=1'], ['iPhone MicroMessenger/8','?tim=1'],
+    ['iPhone Mobile Safari/604.1','?tim=1'], ['Android TIM/3.5','?tim=1']
+  ]) {
+    agent = ua
+    location.search = search
+    setupShare(view)
+    assert.equal(elements.img['data-tim'],undefined,ua)
+    assert.equal(elements.img['data-wechat'],undefined,ua)
+    assert.equal(document.title,undefined,ua)
+  }
+})
+
 test('WeChat receipt prioritizes a long press and keeps download and system share available', async t => {
   openTestLink(t)
   t.mock.getter(navigator,'userAgent',()=> 'Mozilla/5.0 (iPhone) MicroMessenger/8.0.56 Mobile')

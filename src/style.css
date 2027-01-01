@@ -229,7 +229,8 @@ body:has(#postcard[open]) :is(h1, footer, #result-header) { visibility: hidden; 
 }
 /* A long press may capture the image element including its letterbox.
    Keep the extra grey on the preview container, outside the image. */
-#postcard img[data-wechat]:not([hidden]) {
+#postcard img[data-wechat]:not([hidden]),
+#postcard img[data-tim]:not([hidden]) {
   width: auto;
   height: auto;
   max-width: 100%;
