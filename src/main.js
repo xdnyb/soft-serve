@@ -10,10 +10,11 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { createCone } from './cone.js'
 import { livePetals } from './lab/petal-shape.js'
-import { sceneLights, studioLights } from './lighting.js'
+import { sceneLights, studioLights, warmStudioLights } from './lighting.js'
 
 setupLanguage()
 const canvas = document.querySelector('canvas')
+const home = document.querySelector('#home')
 const scene = new THREE.Scene()
 const camera = new THREE.PerspectiveCamera(30, 1, .1, 250)
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true })
@@ -36,10 +37,8 @@ function makeCone(joinSeam) {
 const cone = makeCone(studio)
 cup.add(cone)
 scene.add(cup)
-const setupLights = studio ? studioLights : sceneLights
 const lights = new THREE.Group()
 scene.add(lights)
-let aimLights = setupLights(lights)
 
 const controls = new OrbitControls(camera, canvas)
 controls.enablePan = false
@@ -56,19 +55,35 @@ function reset() {
   camera.up.set(0, 1, 0)
   controls.enableDamping = false
   controls.update()
-  camera.position.set(0, 2.9, 10.35)
+  camera.position.set(0, 4.25, 10)
   controls.update()
   controls.enableDamping = true
+}
+
+// Frame the product above the thumb controls. Moving the projection window
+// keeps the orbit centred on the cone and leaves the tracking origin alone.
+let framedHome
+function frameStage(width,height) {
+  if (!width || !height) return
+  framedHome = !home.hidden && !appearance
+  const aspect = width/height
+  const half = appearance ? Math.max(.29,.156/aspect)
+    : framedHome ? Math.max(.363,.19/aspect) : Math.max(.33,.186/aspect)
+  camera.fov = THREE.MathUtils.radToDeg(2*Math.atan(half))
+  const lift = appearance ? 0 : framedHome ? .012 : .069
+  camera.setViewOffset(width,height,0,lift*height,width,height)
 }
 
 let frame, sampleStep
 function requestDraw() {
   frame ??= requestAnimationFrame(time => {
     frame = undefined
+    if (!appearance && framedHome===home.hidden) frameStage(canvas.clientWidth,canvas.clientHeight)
     controls.enabled = updateServing(camera, time)
     canvas.classList.toggle('inspectable', controls.enabled)
     sampleStep?.(time)
     if (controls.enabled) controls.update()
+    if (milk && !tools) shadow.visible = framedHome || controls.enabled
     aimLights?.(camera)
     renderer.render(scene, camera)
   })
@@ -85,9 +100,7 @@ function resize() {
       || renderer.getPixelRatio() !== ratio) {
     renderer.setDrawingBufferSize(width, height, ratio)
   }
-  camera.aspect = width / height
-  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(.29, .156 / camera.aspect)))
-  camera.updateProjectionMatrix()
+  frameStage(width,height)
   requestDraw()
 }
 controls.addEventListener('change', requestDraw)
@@ -107,7 +120,11 @@ const shadow = createShadow()
 cup.add(shadow)
 const petals = !appearance && params?.get('petal')!=='0'
 const refine = petals && params?.get('edges')!=='0'
-const milk = studio && petals && params?.get('milk')!=='0'
+const useMilk = studio && petals && params?.get('milk')!=='0'
+// The movie sets up a separate scene. Give it exactly the same light rig.
+const setupLights = useMilk ? warmStudioLights : studio ? studioLights : sceneLights
+let aimLights = setupLights(lights)
+const milk = useMilk
   ? liveMilk({renderer,lights,cone,shadow,resize},tools,refine,requestDraw) : null
 const look = milk?.look ?? (petals ? ()=>livePetals(refine) : undefined)
 const take = createTake()
@@ -169,6 +186,7 @@ if (appearance) {
   })
 } else {
   setupShare({renderer, scene, camera, cup, shadow, cone, take, setupLights, aimLights,
+    compareReceipts:params?.get('compareReceipts')==='1',
     modelShadows:milk ? enableModelShadow : null})
 }
 

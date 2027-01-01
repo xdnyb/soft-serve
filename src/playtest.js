@@ -1,4 +1,4 @@
-import { showWorkingView } from './lab/working-view.js'
+import { showWorkingView, towerFrame } from './lab/working-view.js'
 import { createTrail } from './trail.js'
 import { createRecording } from './recording.js'
 import { servingDefaults } from './serve.js'
@@ -20,6 +20,7 @@ export function setupPlaytest(search,draw) {
     <button aria-pressed="true">A 原视角</button>
     <button aria-pressed="false">B 斜俯视</button>
     <button aria-pressed="false">C 正俯视</button>
+    <button aria-pressed="false">D 高塔</button>
   </div>
   <button id="trace" hidden aria-label="落点俯视图">
     <svg viewBox="-70 -70 140 140" aria-hidden="true">
@@ -32,14 +33,24 @@ export function setupPlaytest(search,draw) {
     <span>喷口投影</span><small></small>
   </button>
   `)
-  document.querySelector('footer').insertAdjacentHTML('afterbegin',`
-    <button id="turn-review" hidden>转向回看</button>
-    <a id="download" hidden><b id="summary"></b>　保存文件 ↓</a>
-  `)
-  document.querySelector('#finish').insertAdjacentHTML('beforebegin',`
-      <button id="copy" hidden>复制轨迹</button>
-  `)
   document.body.insertAdjacentHTML('beforeend',`
+    <a id="snapshot" hidden aria-label="保存当前轨迹" title="保存当前轨迹">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>
+      </svg>
+    </a>
+    <details id="playtest-tools" hidden>
+      <summary title="成品调试" aria-label="成品调试"></summary>
+      <div>
+        <div id="surface-tools"></div>
+        <span id="summary"></span>
+        <div class="record-actions">
+          <a id="download">保存文件 ↓</a>
+          <button id="copy">复制轨迹</button>
+        </div>
+        <button id="turn-review" hidden>转向回看</button>
+      </div>
+    </details>
     <dialog id="experiments" aria-labelledby="experiment-title">
       <header><strong id="experiment-title">制作设置</strong><button id="settings-done">完成</button></header>
       <h3>制作手感</h3>
@@ -114,14 +125,13 @@ export function setupPlaytest(search,draw) {
     const { openCameraLab } = await import("./lab/camera-view.js")
     openCameraLab()
   }
-  const status = document.querySelector('#status')
   const trail = createTrail()
   const traceToggle = document.querySelector('#trace-toggle')
   const views = document.querySelector('#working-view')
   let mode = 'A'
   for (const [i,button] of Array.from(views.children).entries()) {
     button.onclick = () => {
-      mode = 'ABC'[i]
+      mode = 'ABCD'[i]
       for (const b of views.children) b.setAttribute('aria-pressed',String(b===button))
       activeRecording?.mark('view-'+mode,performance.now())
       draw()
@@ -133,11 +143,36 @@ export function setupPlaytest(search,draw) {
     activeRecording?.mark(showTrace ? 'trace-on' : 'trace-off',performance.now())
     trail.reset(true,showTrace)
   }
+  const tray = document.querySelector('#playtest-tools')
+  const surfaceTools = document.querySelector('#surface-tools')
+  const debug = document.querySelector('#debug')
+  tray.querySelector('summary').append(debug.firstElementChild.cloneNode(true))
+  document.addEventListener('pointerdown',event=>{
+    if (tray.open && !tray.contains(event.target)) tray.open = false
+  })
+  tray.onkeydown = event => {
+    if (event.key==='Escape') tray.open = false
+  }
+  const snapshot = document.querySelector('#snapshot')
   const copy = document.querySelector('#copy')
   const download = document.querySelector('#download')
   const summary = document.querySelector('#summary')
   const fallback = document.querySelector('#fallback')
   const log = document.querySelector('#log')
+  function clearFile(link) {
+    if (link.protocol==='blob:') URL.revokeObjectURL(link.href)
+    link.removeAttribute('href')
+  }
+  function setFile(link,text) {
+    clearFile(link)
+    link.download = 'soft-serve-v2-'+Date.now()+'.txt'
+    link.href = URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}))
+  }
+  // Capture an empty-cone motion test without ending the current recording.
+  snapshot.onclick = () => {
+    if (!activeRecording) return false
+    setFile(snapshot,activeRecording.exportText(performance.now()))
+  }
   const review=document.querySelector('#turn-review')
   review.onclick=async ()=>{
     const text=report
@@ -149,7 +184,7 @@ export function setupPlaytest(search,draw) {
     const text = report
     try {
       await navigator.clipboard.writeText(text)
-      if (text === report) status.textContent = '轨迹已复制，可粘贴到聊天中'
+      if (text === report) copy.textContent = '轨迹已复制'
     } catch {
       if (text !== report) return
       log.value = text
@@ -159,7 +194,6 @@ export function setupPlaytest(search,draw) {
     }
   }
   fallback.onclose = () => { log.value = '' }
-  const debug = document.querySelector('#debug')
   const choices = document.querySelectorAll('[data-algorithm]')
   const recipes = document.querySelectorAll('#cream-mode button')
   const flowPanel = document.querySelector('#flow-mode')
@@ -223,6 +257,8 @@ export function setupPlaytest(search,draw) {
     }
     if (options.free) recording.mark(selected.dataset.algorithm,started)
     views.hidden = false
+    snapshot.href = '#'
+    snapshot.hidden = false
     recording.mark('view-'+mode,started)
     activeRecording = recording
     showTrace = traceToggle.checked
@@ -230,32 +266,38 @@ export function setupPlaytest(search,draw) {
     trail.reset(showTrace,showTrace)
     return recording
   }
-  function finish(recording,manual) {
+  function stopRecording() {
     views.hidden = true
+    snapshot.hidden = true
+    clearFile(snapshot)
     activeRecording = null
     trail.reset(false)
+  }
+  function finish(recording,manual) {
+    stopRecording()
     report = recording.exportText(performance.now())
     const label = manual ? '手动模拟' : selected.textContent+' · '+recording.samples+' 点'
     summary.textContent = '轨迹 v2 · '+(showTrace ? '有图' : '无图')+' · '+label+(recording.skipped ? ' · 超限截断' : '')
-    download.download = 'soft-serve-v2-'+Date.now()+'.txt'
-    download.href = URL.createObjectURL(new Blob([report],{type:'text/plain;charset=utf-8'}))
+    setFile(download,report)
     review.hidden = manual || !!recording.skipped || !report.includes(",down\n")
-    download.hidden = false
-    copy.hidden = false
+    copy.textContent = '复制轨迹'
+    surfaceTools.append(...document.querySelectorAll('#live-milk, #finish-edges'))
+    tray.hidden = false
   }
   function reset() {
-    if (download.hasAttribute('href')) URL.revokeObjectURL(download.href)
-    download.removeAttribute('href')
-    download.hidden = true
-    review.hidden = true
+    stopRecording()
+    clearFile(download)
+    tray.open = false
+    tray.hidden = true
+    document.body.append(...surfaceTools.children)
     report = null
-    copy.hidden = true
     flowPanel.hidden = !physical
     debug.hidden = false
   }
   return {
     begin, finish, reset, milkControls,
-    get extendStream() { return mode==='A' },
+    get extendStream() { return mode==='A' || mode==='D' },
+    framing(focus) { return mode==='D' ? towerFrame(focus) : undefined },
     showView(camera,focus) { showWorkingView(camera,focus,mode) },
     hide() { debug.hidden = true },
     recenter() { trail.reset(showTrace,showTrace) },

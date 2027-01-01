@@ -2,8 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Scene, ShaderLib, Vector3 } from 'three'
 import { createCone } from '../src/cone.js'
-import { studioLights } from '../src/lighting.js'
+import { studioLights, warmStudioLights } from '../src/lighting.js'
 import { createPhysicalCream } from '../src/physical-cream.js'
+import { coneScale } from '../src/lab/cone-contact.js'
 import { liveMilk, milkLook } from '../src/lab/live-milk.js'
 import { softCream } from '../src/lab/cream-finish.js'
 import { enableModelShadow } from '../src/lab/model-shadow.js'
@@ -78,17 +79,26 @@ test('N16.16 D uses the static highlights on live and replay surfaces without a 
   }
 })
 
-test('N16.16 live serving and movie clone pair gloss D with the golden wafer',()=>{
+test('warm serving and movie match the approved lighting, wafer and rim reflection',()=>{
   const lights = new Scene()
-  studioLights(lights)
+  warmStudioLights(lights)
+  const key = lights.getObjectByProperty('isDirectionalLight',true)
+  const fill = lights.getObjectByProperty('isHemisphereLight',true)
+  assert.deepEqual([key.color.getHex(),key.intensity],[0xfff5e6,2.32])
+  assert.deepEqual([fill.color.getHex(),fill.groundColor.getHex(),fill.intensity],[0xfffdfe,0xc2af9e,2.35])
   const cone = createCone({joinSeam:true})
   const names = ['grip','foot','collar','lip']
   const original = names.map(name=>cone.getObjectByName(name).geometry)
   const serving = liveMilk({cone,lights,renderer:{shadowMap:{}},shadow:{}},null,true)
-  assert.equal(serving.look().finishKey(),'D')
+  assert.equal(serving.look().finishKey(),'warm')
   const movie = cone.clone()
   const material = cone.getObjectByName('grip').material
-  assert.equal(material.customProgramCacheKey(),'wafer-crust-D')
+  assert.match(material.customProgramCacheKey(),/^wafer-crust-D-sun-/)
+  const waferShader = {...ShaderLib.standard,uniforms:{}}
+  material.onBeforeCompile(waferShader)
+  assert.match(waferShader.fragmentShader,/float roast/)
+  assert.match(waferShader.fragmentShader,/vec3\(1.15,1.27,1.76\)/)
+  for (const part of cone.children) if (part.isMesh) assert.ok(part.material.toneMapped)
   for (const [i,name] of names.entries()) {
     const part = cone.getObjectByName(name)
     assert.notEqual(part.geometry,original[i])
@@ -97,6 +107,21 @@ test('N16.16 live serving and movie clone pair gloss D with the golden wafer',()
     assert.equal(part.material,material)
     assert.equal(movie.getObjectByName(name).geometry,part.geometry)
     assert.equal(movie.getObjectByName(name).material,material)
+  }
+  for (const deferFusion of [false,true]) {
+    const cream = createPhysicalCream('fixed10-pack',{look:serving.look,deferFusion})
+    const shader = {...ShaderLib.standard,uniforms:{}}
+    cream.material.onBeforeCompile(shader)
+    assert.match(shader.fragmentShader,/float coolFold/)
+    assert.match(shader.fragmentShader,/uniform mat3 normalMatrix/)
+    assert.match(shader.vertexShader,/onCup = position - vec3\(spill.x,0.,spill.y\)/)
+    assert.equal(cream.material.roughness,.24)
+    for (let i=0;i<5;i++) cream.step({x:.4,y:.15},1/60,true,{sourceX:.4,roll:.2,top:6,visibility:1})
+    const rim = shader.uniforms.spill.value
+    assert.ok(Math.abs(rim.x)>.01)
+    assert.ok(Math.abs(cream.mesh.position.x*coneScale+rim.x)<1e-7)
+    assert.ok(Math.abs(cream.mesh.position.z*coneScale+rim.y)<1e-7)
+    cream.dispose()
   }
 })
 

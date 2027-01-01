@@ -4,6 +4,7 @@ import { CreamLab, defaults, radius, step } from './lab/rod.js'
 import { coneRadius, coneScale, lipY } from './lab/cone-contact.js'
 import { creamSurface } from './lab/surface.js'
 import { liveShell } from './lab/live-shell.js'
+import { creamStats } from './cream-stats.js'
 
 // Only simulate the last few cm below the hidden outlet. The rest of
 // the visible column is an extension of the same fluted cross section.
@@ -48,6 +49,7 @@ export class ServingModel extends CreamLab {
     if (this.initialGap !== undefined) this.settings.gap = this.initialGap
     super.clear()
     this.caught = false
+    this.hasDeposit = false
     this.travelSpeed = 0
     this.stillTime = 0
     this.dwell = 0
@@ -56,6 +58,8 @@ export class ServingModel extends CreamLab {
     this.height = 0
     this.contactY = null
   }
+
+  get receipt() { return creamStats(this) }
 
   release() {
     const s = this.active
@@ -208,13 +212,14 @@ export class ServingModel extends CreamLab {
       }
     }
     super.tick()
+    this.hasDeposit = false
     let high = -Infinity, near = -Infinity
     for (const strand of this.strands) {
       const feeding = strand===this.active || strand===this.pending
       for (const n of strand.nodes) {
         // A miss or a pause shouldn't count as the first catch. Once
         // supported, even a released drop ends the empty-cone approach.
-        if (n.contact) this.caught = true
+        if (n.contact) this.hasDeposit = this.caught = true
         const {p} = n
         if (n.inBore || n.overhang>=1) continue
         // Only sections that have met a support can raise the outlet.
@@ -393,7 +398,12 @@ export function createPhysicalCream(flowMode,{deferFusion=false,deposited,look}=
     },
     get pouring() { return !!model.active },
     get volume() { return model.volume },
+    get receipt() { return model.receipt },
+    get discardedVolume() { return model.discardedVolume },
     get started() { return model.volume>0 },
+    // Unlike the first catch, support can disappear if the entire pile falls.
+    get hasDeposit() { return model.hasDeposit },
+    get hasStrands() { return model.strands.length>0 },
     get height() { return deposited ? lipY+visibleHeight/coneScale : model.height },
     get contactY() { return model.contactY },
     get moving() { return dirty || model.moving },

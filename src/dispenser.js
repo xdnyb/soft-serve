@@ -48,7 +48,8 @@ export function followHeight(current, contactY, dt) {
 export function overview(height, fov) {
   const rise = Math.max(0,height-1.45)
   const half = Math.tan(MathUtils.degToRad(fov/2))
-  return {centerY:rise*.5, distance:Math.max(workingDistance,(3.45+rise)/(1.21*half))}
+  // Keep the silhouette in the space between the navigation and the gesture hint.
+  return {centerY:rise*.5, distance:Math.max(workingDistance,(3.45+rise)/(1.37*half))}
 }
 
 // Coordinates are relative to the cone. Keep the source centered for

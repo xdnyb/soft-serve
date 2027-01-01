@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='27' font-size='26'%3E%F0%9F%8D%A6%3C/text%3E%3C/svg%3E">
+<title>光色实验 · 冰？冰冰冰！</title>
+<style>
+*{box-sizing:border-box}
+body{background:#fff;color:#3d2b22;font:16px/1.4 -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;margin:0}
+main{height:100vh;height:100dvh;display:flex;flex-direction:column;min-height:520px;margin:auto;padding:max(12px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom))}
+header,nav,footer,aside,#captions{display:flex;align-items:center;justify-content:space-between}
+header{margin:0 auto;width:min(100%,850px)}
+button{min-height:43px;color:#79503b;font:inherit;font-weight:580;cursor:pointer;border-radius:30px;border:0;background:none;padding:4px 12px;touch-action:manipulation;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+h1{font-size:20px;letter-spacing:.04em;margin:0;font-weight:700}
+header button{font-size:15px;color:#9e481f}
+#compare{background:#f8f1e9}
+#compare[aria-pressed=true]{color:#fff;background:#a74e29}
+#sample{justify-content:center;margin-top:7px;gap:6px}
+#sample button{font-size:14px;color:#896f5f;font-weight:450;position:relative}
+#sample button[aria-pressed=true]{color:#a44a23;font-weight:650}
+#sample button[aria-pressed=true]::after{content:"";position:absolute;background:currentColor;height:3px;bottom:0;left:36%;right:36%;border-radius:2px}
+section{flex:1;position:relative;min-height:0;max-width:1340px;width:100%;margin:auto}
+canvas{width:100%;height:100%;display:block;touch-action:none}
+#captions{position:absolute;inset:0;pointer-events:none;align-items:flex-end;padding-bottom:3px}
+#captions span{text-align:center;flex:1;font-size:14px;color:#95502e;font-weight:600;text-shadow:0 0 4px white}
+#captions b{font-weight:inherit;background:#fffffff0;border-radius:16px;padding:4px 9px}
+#loading{position:absolute;inset:42% 0 auto;color:#84614f;text-align:center}
+[hidden]{display:none!important}
+aside{width:min(100%,510px);margin:0 auto;flex-direction:column;gap:12px}
+p{margin:0;text-align:center;font-size:14px;color:#856a59}
+#tones{width:100%;background:#f6f1ea;border-radius:34px;padding:4px}
+#tones button{flex:1;min-height:46px;padding-inline:4px}
+#tones [aria-pressed=true]{background:white;color:#9b461d;box-shadow:0 2px 12px #57210d1c}
+footer{width:100%;gap:12px}footer button{min-height:49px;background:#f6f1ea;flex:1}
+#hold{flex:1.45;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;color:white;background:#ab512a}
+#hold:disabled{background:#f6f1ea;color:#ad9f94;cursor:default}
+small{font-size:12px;color:#927462}
+@media(max-height:670px){aside{gap:6px}#sample{margin:0}#tones button,footer button{min-height:40px}small{display:none}}
+@media(max-width:355px){button{padding-inline:7px}#tones{font-size:14px}header button{font-size:13px}h1{font-size:18px}}
+@media(orientation:landscape) and (max-height:540px){main{min-height:320px;display:grid;grid-template-columns:minmax(0,1fr) minmax(256px,39%);grid-template-rows:auto auto 1fr;gap:4px 8px}section{grid-row:1/4;grid-column:1;height:100%}header,#sample,aside{grid-column:2}h1{font-size:16px}button{font-size:14px;padding:4px 6px}aside{align-self:center}#hint{font-size:12px}}
+</style>
+<main>
+<header><button id="reset">重置视角</button><h1>光色实验</h1><button id="compare">并排看</button></header>
+<nav id="sample" aria-label="造型"><button aria-pressed="true">游戏成品</button><button aria-pressed="false">螺旋</button><button aria-pressed="false">小卷</button></nav>
+<section><canvas id="canvas" aria-label="可拖动旋转、双指缩放的冰淇淋"></canvas>
+<div id="captions" hidden></div>
+<div id="loading">正在准备冰淇淋…</div></section>
+<aside>
+<p id="hint" aria-live="polite"></p>
+<nav id="tones" aria-label="光色"><button value="A">A 原版</button><button value="B">B 奶白</button><button value="C">C 暖阳</button><button value="D">D 暖影</button></nav>
+<footer><button id="detail">看筒口</button><button id="hold">按住看原版</button></footer>
+<small>单指旋转 · 双指缩放</small>
+</aside>
+</main>
+<script id="shapes" type="application/json">/* shapes */</script>
+<script>/* viewer */</script>
+</html>

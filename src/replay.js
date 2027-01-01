@@ -6,9 +6,16 @@ const makingMs = movieSeconds*1000-revealMs
 
 export function createTake() {
   const steps = []
-  let elapsed, idle, sealed, settings, firstVisible
+  let elapsed, idle, sealed, settings, firstVisible, receipt
+  // Sample the simulated contact only while dispensing. Keep this small even
+  // when the movie reaches its frame limit. Never retain raw sensor events.
+  let samples, stride, stroke, trace
   function reset(physical,flowMode,look) {
     steps.length = elapsed = idle = 0
+    receipt = undefined
+    samples = stroke = 0
+    stride = 1
+    trace = []
     sealed = false
     firstVisible = undefined
     settings = {physical,flowMode,look}
@@ -24,6 +31,13 @@ export function createTake() {
   return {
     reset,
     pour(point,dt,held,frame,height) {
+      if (held && samples++ % stride===0) {
+        if (trace.length===1024) {
+          trace = trace.filter((_,i)=>i%2===0)
+          stride *= 2
+        }
+        trace.push({x:point.x,y:point.y,stroke})
+      }
       if (sealed || (!steps.length && !held)) return
       const ms = Math.max(0,Math.min(dt*1000,80))
       if (held) idle = 0
@@ -33,8 +47,23 @@ export function createTake() {
       add({at:elapsed,point:{x:point.x,y:point.y},dt,held,frame:{...frame},roll:frame.roll})
     },
     pause() {
+      stroke++
       if (!sealed && steps.length) steps.at(-1).pause = true
     },
+    complete(stats, date) {
+      const two = value => String(value).padStart(2,'0')
+      const breaks = []
+      const path = trace.map(({x,y,stroke},i)=>{
+        if (i && stroke!==trace[i-1].stroke) breaks.push(i)
+        return [x,y]
+      })
+      receipt = {
+        ...stats, samples, path, breaks,
+        date: [date.getFullYear(),two(date.getMonth()+1),two(date.getDate())].join('.'),
+        time: two(date.getHours())+':'+two(date.getMinutes())
+      }
+    },
+    get receipt() { return receipt },
     reveal(ms,dt,roll) {
       if (sealed || !steps.length) return
       add({at:elapsed+ms,dt,roll})

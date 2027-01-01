@@ -9,7 +9,7 @@ export const plateThickness = .43
 export const defaults = { flow: 14, stiffness: 25, adhesion: 65, gap: 6, bonding: true }
 export const step = 1 / 120
 export const spacing = .44
-const area = Math.PI * radius ** 2
+export const area = Math.PI * radius ** 2
 const gravity = 220
 const spillDepth = -6
 // Allow room for flutes and torn tips below the live shell's sampling floor.

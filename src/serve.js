@@ -1,4 +1,5 @@
 import { revealMs } from './replay.js'
+import { setupResult } from './result.js'
 import { t } from './i18n.js'
 import { createFreeTracker, trackingOptions } from './free.js'
 import { advanceGesture, createGestureTracker, createOrbitFilter } from './gesture.js'
@@ -22,10 +23,9 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
   const panel = document.querySelector('#pour')
   const dispense = document.querySelector('#dispense')
   const finish = document.querySelector('#finish')
-  const share = document.querySelector('#share')
   const canvas = document.querySelector('canvas')
   const recenter = document.querySelector('#recenter')
-  const inspectHint = document.querySelector('#inspect-hint')
+  const result = setupResult(canvas)
   const view = createWindowTracker(draw)
   function orient(event) {
     recording?.orient(performance.now(),event)
@@ -49,15 +49,34 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     }
   }
   let cream, track, timeout, last, owner, manual, ready, finished
+  function setFinishAction(action) {
+    if (finish.textContent===t(action)) return
+    finish.dataset.action = action
+    finish.textContent = t(action)
+  }
+  function refreshActions() {
+    // The first drop can still be falling. Never discard it with a Back tap.
+    const caught = cream.hasDeposit ?? cream.started
+    const falling = !caught && cream.hasStrands
+    setFinishAction(caught ? 'finish' : 'back')
+    const blocked = owner!==undefined || !!falling
+    if (finish.disabled!==blocked) finish.disabled = blocked
+    if (!ready) return
+    const label = t(owner!==undefined ? 'release' : caught ? 'resume' : 'hold')
+    if (dispense.textContent!==label) dispense.textContent = label
+    const hint = blocked || caught ? ''
+      : cream.started ? t('missed')
+      : t(manual ? 'manual' : options.aim ? 'aimRotation' : 'aim')
+    if (status.textContent!==hint) status.textContent = hint
+  }
   function enableDispensing() {
     dispense.disabled = false
-    dispense.textContent = t('hold')
-    status.textContent = manual ? t('manual') : t(options.aim?'aimRotation':'aim')
+    refreshActions()
   }
   const point = new Vector2()
   const display = new Vector2()
   const orbit = createOrbitFilter()
-  let lastFrame, focus, reveal, finalRoll
+  let lastFrame, focus, reveal, finalRoll, finishedAt
   function lean(roll) {
     cup.rotation.z = roll
     cup.position.set(gripY*Math.sin(roll),gripY*(1-Math.cos(roll)),0)
@@ -75,7 +94,9 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     // so interpolation can't dilute the turn or take the shorter arc.
     const remaining = 1-Math.min(1,elapsed/revealMs)
     const blend = remaining*remaining
-    camera.rotation.set(-.16,0,0,'YXZ')
+    // A short serving is still inside the cup. Look into it instead of at the wafer wall.
+    const tilt = MathUtils.lerp(1.25,.16,MathUtils.smoothstep(cream.height,.75,1.65))
+    camera.rotation.set(-tilt,0,0,'YXZ')
     camera.position.set(0,0,full.distance).applyQuaternion(camera.quaternion).add(controls.target)
     camera.position.lerp(fromPosition,blend)
     camera.quaternion.slerp(fromRotation,blend)
@@ -84,10 +105,6 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     camera.position.applyQuaternion(orbitRotation)
     camera.quaternion.premultiply(orbitRotation)
   }
-  canvas.addEventListener('pointermove', event => {
-    if (event.buttons && !inspectHint.hidden) inspectHint.hidden = true
-  })
-  canvas.addEventListener('wheel', () => { inspectHint.hidden = true }, {passive:true})
   const contact = new Vector2()
   const offset = new Vector2()
   const origin = new Vector2()
@@ -98,7 +115,7 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     take?.pause()
     owner = undefined
     delete dispense.dataset.held
-    dispense.textContent = t('hold')
+    if (cream && !finished) refreshActions()
     draw()
   }
   function press(id) {
@@ -113,7 +130,7 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     recording?.mark("down",performance.now())
     last = performance.now()
     dispense.dataset.held = ''
-    dispense.textContent = t('release')
+    refreshActions()
     draw()
   }
   dispense.onpointerdown = event => {
@@ -190,55 +207,78 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     ready = true
     enableDispensing()
   }
-  function exit() {
-    if (finished && reveal !== undefined) return
+  function stopInput() {
     release()
     clearTimeout(timeout)
-    window.removeEventListener('devicemotion', receive)
+    window.removeEventListener('devicemotion',receive)
+    window.removeEventListener('deviceorientation',orient)
+    orientationSample = null
+    view.clear()
     ready = false
-    if (!finished) {
-      window.removeEventListener('deviceorientation',orient)
-      orientationSample = null
-      view.clear()
-      if (recording) tools.finish(recording,manual)
-      recording = null
-      title.hidden = false
-      ball.visible = false
-      finished = true
-      finalRoll = cup.rotation.z
-      reveal = 0
-      footer.hidden = true
-      status.textContent = ''
-      recenter.hidden = true
-      dispense.hidden = true
-      finish.textContent = t('restart')
-      return
-    }
+    ball.visible = false
+    recenter.hidden = dispense.hidden = panel.hidden = true
+    status.textContent = ''
+  }
+  function clearCone() {
+    recording = null
     tools?.reset()
-    share.hidden = true
-    inspectHint.hidden = true
+    result.clear()
     lean(0)
     take?.reset()
     cream.dispose()
     cream = null
     updateMilk?.(null)
-    panel.hidden = true
     controls.maxDistance = defaultMaxDistance
-    home.hidden = false
-    status.textContent = ''
     controls.target.set(0,0,0)
+    controls.enabled = false
     reset()
+    draw()
   }
-  finish.onclick = exit
+  function returnHome() {
+    clearCone()
+    home.hidden = false
+    title.hidden = false
+  }
+  finish.onclick = () => {
+    if (!cream || finished || finish.disabled) return
+    stopInput()
+    if (!(cream.hasDeposit ?? cream.started)) return returnHome()
+    if (recording) tools.finish(recording,manual)
+    recording = null
+    finished = true
+    finishedAt = new Date()
+    finalRoll = cup.rotation.z
+    reveal = 0
+    title.hidden = false
+    footer.hidden = true
+  }
+  document.querySelector('#go-home').onclick = returnHome
+  document.querySelector('#fit-result').onclick = () => {
+    // Flush any rotation still damping from the previous swipe.
+    controls.enableDamping = false
+    controls.update()
+    controls.enableDamping = true
+    frameResult(controls.object,revealMs)
+    result.fitted()
+    draw()
+  }
+  let permissions
+  document.querySelector('#again').onclick = () => {
+    clearCone()
+    tools?.hide()
+    beginRound(...permissions)
+  }
   start.onclick = async () => {
     tools?.hide()
+    // Returning to the language menu shouldn't cause another permission prompt.
+    if (permissions?.every(Boolean)) return beginRound(...permissions)
     const api = window.DeviceMotionEvent
     const desktop = !navigator.maxTouchPoints
     start.disabled = true
     start.textContent = t('wait')
-    let allowed = !desktop && isSecureContext && !!api
+    const allowed = !desktop && isSecureContext && !!api
     const orientation = window.DeviceOrientationEvent
-    let canObserve = !desktop && isSecureContext && !!orientation
+    const canObserve = !desktop && isSecureContext && !!orientation
     // Both permission prompts must be initiated by the same tap on iOS.
     const request = async (api, enabled) => {
       if (!enabled) return false
@@ -246,15 +286,17 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
         return typeof api.requestPermission !== 'function' || await api.requestPermission() === 'granted'
       } catch { return false }
     }
-    const permissions = await Promise.all([request(api,allowed),request(orientation,canObserve)])
-    allowed = permissions[0]
-    canObserve = permissions[1]
+    permissions = await Promise.all([request(api,allowed),request(orientation,canObserve)])
     start.disabled = false
     start.textContent = t('start')
+    beginRound(...permissions)
+  }
+  function beginRound(allowed,canObserve) {
     home.hidden = true
     panel.hidden = dispense.hidden = false
     dispense.disabled = true
-    finish.textContent = t('finish')
+    setFinishAction('back')
+    finish.disabled = false
     title.hidden = true
     options = trackingOptions(tools?.algorithm ?? servingDefaults.algorithm)
     physical = tools?.physical ?? true
@@ -303,9 +345,10 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     take?.reveal(reveal,settleTime,cup.rotation.z)
     if (reveal >= revealMs) {
       reveal = undefined
-      share.hidden = false
+      take?.complete(cream.receipt,finishedAt)
+      title.hidden = true
       footer.hidden = false
-      inspectHint.hidden = false
+      result.show()
       return true
     }
     draw()
@@ -324,12 +367,14 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     }
     const circling = !manual && ready && track?.circling
     focus = followHeight(focus,cream.contactY,dt)
-    controls.target.y = focus
+    const framing = tools?.framing?.(focus)
+    const distance = framing?.distance ?? workingDistance
+    controls.target.y = framing?.centerY ?? focus
     if (view.active) {
-      view.update(camera,time,workingDistance,focus,true,circling)
+      view.update(camera,time,distance,controls.target.y,true,circling)
     } else {
       camera.rotation.set(-.43,0,0)
-      camera.position.set(0,0,workingDistance).applyQuaternion(camera.quaternion).add(controls.target)
+      camera.position.set(0,0,distance).applyQuaternion(camera.quaternion).add(controls.target)
     }
     const follow = !manual
     const target = options.free ? point : orbit(point,dt,circling)
@@ -340,7 +385,8 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
     const roll = follow && options.free && ready ? gripRoll(track.roll,cream.height) : 0
     lean(roll)
     const frame = frameDispenser(camera,offset,controls.target.y,cream.height,contact,yaw,roll,pourLevel(cream.height))
-    ball.visible = ready && !cream.started && owner === undefined
+    // Only show the landing marker when the stream is off centre.
+    ball.visible = ready && !(cream.hasStrands ?? cream.started) && owner === undefined && contact.length()>.16
     if (ball.visible) ball.position.set(contact.x,1.55,contact.y)
     const held = owner !== undefined
     if (physical || held) {
@@ -351,6 +397,7 @@ export function setupServing(cup, controls, draw, reset, ball, tools, take, look
       if (physical && held && !cream.pouring) release()
       if (cream.moving || owner !== undefined) draw()
     }
+    refreshActions()
     tools?.update(contact,time,held,cream.volume)
     if (physical) updateMilk?.(cream,time,held)
     tools?.showView(camera,focus)

@@ -1,25 +1,31 @@
 const languages = ['zh-CN','zh-TW','en']
 const strings = {
-  title: ['冰？冰冰冰！','冰？冰冰冰！','Ice? Ice Ice Ice!'],
+  title: ['冰？冰冰冰！','冰？冰冰冰！','Soft Serve'],
   language: ['语言','語言','Language'],
   auto: ['跟随系统','跟隨系統','System default'],
   cone: ['三维甜筒','立體甜筒','3D ice cream cone'],
-  guide: ['把手机当作手中的甜筒\n轻轻画圈，接住冰淇淋','把手機當作手中的甜筒\n輕輕畫圈，接住冰淇淋','Hold your phone like a cone.\nCircle gently to fill it.'],
+  guide: ['把手机当作手中的甜筒\n按住出料，轻轻画圈','把手機當作手中的甜筒\n按住擠出，輕輕畫圈','Hold your phone like a cone.\nHold to pour and circle gently.'],
   start: ['开始制作','開始製作','Start'],
   wait: ['等待授权…','等待授權…','Please wait…'],
   steady: ['握稳手机，正在校准','握穩手機，正在校準','Hold still while we calibrate.'],
   upright: ['请竖起手机再握稳','請直立握穩手機','Hold your phone upright and still.'],
   initial: ['正在校准，请竖直握稳手机约一秒','正在校準，請直立握穩手機約一秒','Hold your phone upright for a second to calibrate.'],
   aimRotation: ['按下定中心，轻转手腕画圈','按下定中心，輕轉手腕畫圈','Turn your wrist in a circle and hold to pour.'],
-  aim: ['按住出料，在身前轻轻移动手机','按住擠出，在身前輕輕移動手機','Hold the button and gently move your phone.'],
-  manual: ['模拟模式 · 按住出料键并拖动画圈','模擬模式 · 按住擠出鍵並拖動畫圈','Touch mode · Hold the button and drag in circles.'],
+  aim: ['按住下方按钮，用手机轻轻画圈','按住下方按鈕，用手機輕輕畫圈','Hold to pour and move your phone in circles.'],
+  manual: ['按住出料键拖动画圈，松开暂停','按住擠出鍵拖曳畫圈，放開暫停','Hold the button and drag in circles.'],
   reset: ['校准','校準','Reset'],
   recenter: ['重新校准视角','重新校準視角','Recalibrate view'],
   hold: ['按住出料','按住擠出','Hold to pour'],
-  release: ['松开停止','放開停止','Lift to stop'],
+  release: ['松开暂停','放開暫停','Lift to pause'],
   finish: ['完成','完成','Done'],
-  restart: ['重新制作','重新製作','Start over'],
-  inspect: ['单指拖动旋转，双指缩放','單指拖曳旋轉，雙指縮放','Drag to rotate, pinch to zoom'],
+  back: ['返回','返回','Back'],
+  home: ['回到首页','回到首頁','Home'],
+  homeTab: ['首页','首頁','Home'],
+  restart: ['再做一支','再做一支','Make another'],
+  resume: ['按住继续','按住繼續','Hold to resume'],
+  missed: ['没接住，移回筒口再试试','沒接住，移回筒口再試試','Move the cone under the stream and try again.'],
+  fit: ['重置视角','重設視角','Reset view'],
+  inspect: ['拖动旋转 · 双指缩放 · 轻点隐藏界面','拖曳旋轉 · 雙指縮放 · 輕點隱藏介面','Drag to rotate · Pinch to zoom · Tap to hide controls'],
   share: ['保存与分享','儲存與分享','Save & share'],
   artwork: ['我的作品','我的作品','My creation'],
   close: ['关闭预览','關閉預覽','Close preview'],
@@ -33,7 +39,10 @@ const strings = {
   downloadPhoto: ['下载图片','下載圖片','Download'],
   makeMovie: ['制作 10 秒影片','製作 10 秒影片','Make a 10s video'],
   format: ['作品格式','作品格式','Format'],
-  imageTab: ['图片','圖片','Image'],
+  imageTab: ['成品小票','成品小票','Receipt'],
+  angleLabel: ['收尖方向','收尖方向','Tip angle'],
+  plain: ['白底黑字','白底黑字','Black text'],
+  reverse: ['黑底白字','黑底白字','White text'],
   videoTab: ['10 秒影片','10 秒影片','10s video'],
   video: ['制作过程','製作過程','How I made it'],
   encoding: ['正在制作影片，请保持页面打开','正在製作影片，請保持頁面開啟','Making your video. Keep this page open.'],
@@ -45,6 +54,15 @@ const strings = {
 
 let index = 0
 export const t = key => strings[key][index]
+
+// Compact punctuation is for display only. Tabs, accessible names and files keep the original title.
+export function titleParts() {
+  return t('title').split(/([？！])/).filter(Boolean).map(text => {
+    if (text==='？') return {text:'?',accent:true}
+    if (text==='！') return {text:'!',accent:true}
+    return {text,accent:false}
+  })
+}
 
 export function resolveLanguage(preferences, override) {
   if (languages.includes(override)) return override
@@ -70,7 +88,12 @@ export function setupLanguage() {
     const lang = resolveLanguage(navigator.languages?.length ? navigator.languages : [navigator.language], value)
     index = languages.indexOf(lang)
     document.documentElement.lang = lang
-    document.title = document.querySelector('h1').textContent = t('title')
+    document.title = t('title')
+    document.querySelector('#wordmark').replaceChildren(...titleParts().map(({text,accent})=>{
+      const part = document.createElement(accent ? 'i' : 'span')
+      part.textContent = text
+      return part
+    }))
     document.querySelector('#language-name').textContent = options.find(item=>item.value===lang).textContent
     for (const item of options) item.setAttribute('aria-pressed',String(item.value===value))
     for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = t(node.dataset.i18n)

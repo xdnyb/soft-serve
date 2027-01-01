@@ -18,6 +18,12 @@ export function simulateHand(algorithm,{
     const depth=from+(to-from)*ease((q-3)*2)
     return new Vector2(Math.cos(a),Math.sin(a)*depth).multiplyScalar(r*ease(q))
   }
+  return trackHand(algorithm,hand,Math.round(6*period*hz)+1,hz)
+    .map((sample,i)=>({...sample,q:i/(hz*period),sign}))
+}
+
+// Feed an arbitrary path in metres through the same fixed-grip simulation.
+export function trackHand(algorithm,hand,frames,hz=60) {
   const options=trackingOptions(algorithm)
   if (!options.free) throw Error('需要自由轨迹系列算法 '+algorithm)
   const track=createFreeTracker(options)
@@ -28,14 +34,14 @@ export function simulateHand(algorithm,{
   for (let i=0;i<hz*1.5;i++) track({acceleration:new Vector3()},time+=dt,pose)
   // Differentiate position, including tangential and changing-radius terms.
   // Fixed grip has zero roll, so the serving offset is the nozzle projection.
-  for (let i=0;i<=Math.round(6*period*hz);i++) {
+  for (let i=0;i<frames;i++) {
     const t=i/hz, h=.0001, position=hand(t)
     const a=hand(t+h).add(hand(t-h)).addScaledVector(position,-2).divideScalar(h*h)
     const acceleration=new Vector3(a.x,-a.y,0).applyQuaternion(inverse)
     const goal=track({acceleration},time+=dt,pose)
     advanceGesture(display,goal,dt,20)
     const p=servingOffset(display,track.yaw,new Vector2(),options.phase)
-    samples.push({q:i/(hz*period),p,hand:position,sign})
+    samples.push({p,hand:position})
   }
   return samples
 }

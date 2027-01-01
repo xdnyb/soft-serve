@@ -2,7 +2,7 @@ import { softRoughness } from './milk-shader.js'
 
 // The playtest entry owns the material switch, edge comparison and frame counter.
 export function milkControls(view,draw) {
-  let mode = 'D', current, start, frames
+  let mode = 'warm', current, start, frames
   let applyEdge, highResolution = false
   function selectEdge(index) {
     applyEdge(index!==0)
@@ -21,16 +21,16 @@ export function milkControls(view,draw) {
   const button = document.createElement('button')
   button.id = 'live-milk'
   button.hidden = true
-  button.innerHTML = '<span>亮泽</span><small></small>'
-  button.setAttribute('aria-label','切换亮泽与原版材质')
+  button.innerHTML = '<span>暖影</span><small></small>'
+  button.setAttribute('aria-label','切换暖影与原版材质')
   button.setAttribute('aria-pressed','true')
   document.body.append(button)
   const rate = button.lastElementChild
   button.onclick = ()=>{
-    mode = mode==='D' ? 'A' : 'D'
-    button.firstElementChild.textContent = mode==='D' ? '亮泽' : '原版'
-    button.setAttribute('aria-pressed',String(mode==='D'))
-    current.material.roughness = softRoughness(mode)
+    mode = mode==='warm' ? 'A' : 'warm'
+    button.firstElementChild.textContent = mode==='warm' ? '暖影' : '原版'
+    button.setAttribute('aria-pressed',String(mode==='warm'))
+    current.material.roughness = softRoughness(mode==='warm'?'D':mode)
     current.material.needsUpdate = true
     start = undefined
     rate.textContent = ''

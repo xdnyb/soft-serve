@@ -6,6 +6,31 @@ import { createPhysicalCream } from '../src/physical-cream.js'
 import { createGrowth, growthCamera } from '../src/growth.js'
 import { resolveLanguage } from '../src/i18n.js'
 
+test('the receipt uses held frames, splits separate strokes and resets with the take',()=>{
+  const take = createTake()
+  const stamp = new Date(2026,0,2,3,4)
+  take.reset(true,'fixed10-pack')
+  const feed = (x,held)=>take.pour({x,y:-x},1/60,held,{roll:0},2)
+  feed(1,true)
+  feed(2,true)
+  take.pause()
+  feed(3,false)
+  feed(4,true)
+  take.complete({angle:0,seconds:.05},stamp)
+  assert.deepEqual(take.receipt,{
+    path:[[1,-1],[2,-2],[4,-4]],breaks:[2],samples:3,angle:0,seconds:.05,
+    date:'2026.01.02',time:'03:04'
+  })
+  take.reset(true,'fixed10-pack')
+  assert.equal(take.receipt,undefined)
+  for (let i=0;i<13000;i++) feed(i,true)
+  take.complete({angle:null},stamp)
+  assert.equal(take.ready,false)
+  assert.equal(take.receipt.samples,13000)
+  assert.ok(take.receipt.path.length<=1024)
+  assert.deepEqual(take.receipt.breaks,[])
+})
+
 test('language respects order, Chinese script, explicit preview and fallbacks', () => {
   assert.equal(resolveLanguage(['en-US','zh-CN']), 'en')
   assert.equal(resolveLanguage(['zh-hk','en']), 'zh-TW')
@@ -89,15 +114,20 @@ test('language link is temporary, a deliberate change replaces it and auto clear
   }))
   const picker = {querySelector:()=>({focus(){}}),querySelectorAll:()=>options,contains:()=>false}
   const events = {}
-  const heading = {}
-  stub('document',{addEventListener:(name,handler)=>{events[name]=handler},documentElement:{},querySelectorAll:()=>[],
-    querySelector:selector=>selector==='#language' ? picker : selector==='h1' ? heading : {}})
+  const heading = {dataset:{label:'title'},setAttribute(name,v){this[name]=v}}
+  const mark = {replaceChildren(...parts){this.parts=parts}}
+  stub('document',{addEventListener:(name,handler)=>{events[name]=handler},documentElement:{},
+    createElement:tag=>({tag}),querySelectorAll:selector=>selector==='[data-label]' ? [heading] : [],
+    querySelector:selector=>selector==='#language' ? picker : selector==='#wordmark' ? mark : {}})
   stub('localStorage',{getItem:key=>saved.get(key),setItem:(key,v)=>saved.set(key,v),removeItem:key=>saved.delete(key)})
   stub('location',{href:'https://example.org/?preview=1&lang=en'})
   stub('history',{replaceState(_,title,url){location.href=url.href}})
   stub('navigator',{languages:['en-US']})
   setupLanguage()
   assert.equal(document.documentElement.lang,'en')
+  assert.equal(document.title,'Soft Serve')
+  assert.equal(heading['aria-label'],'Soft Serve')
+  assert.deepEqual(mark.parts,[{tag:'span',textContent:'Soft Serve'}])
   assert.equal(t('downloadPhoto'),'Download')
   assert.equal(saved.get('soft-serve.language'),'zh-TW')
   assert.equal(options[3]['aria-pressed'],'true')
@@ -110,7 +140,9 @@ test('language link is temporary, a deliberate change replaces it and auto clear
   assert.equal(location.href,'https://example.org/?preview=1')
   assert.equal(saved.get('soft-serve.language'),'zh-CN')
   setupLanguage()
-  assert.equal(heading.textContent,'冰？冰冰冰！')
+  assert.equal(document.title,'冰？冰冰冰！')
+  assert.equal(heading['aria-label'],'冰？冰冰冰！')
+  assert.deepEqual(mark.parts.map(p=>p.textContent),['冰','?','冰冰冰','!'])
   picker.open=true
   picker.onkeydown({key:'Escape'})
   assert.equal(picker.open,false)
@@ -119,9 +151,11 @@ test('language link is temporary, a deliberate change replaces it and auto clear
   assert.equal(picker.open,false)
   options[2].onclick()
   assert.equal(t('guide').split('\n').length,2)
+  assert.deepEqual(mark.parts.map(p=>p.textContent),['冰','?','冰冰冰','!'])
   options[0].onclick()
   assert.equal(saved.size,0)
   assert.equal(document.documentElement.lang,'en')
+  assert.deepEqual(mark.parts,[{tag:'span',textContent:'Soft Serve'}])
 })
 
 test('growth shows no falling stream and ends on the actual settled cone', () => {

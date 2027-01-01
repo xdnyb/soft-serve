@@ -2,7 +2,21 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Group, Mesh, BoxGeometry, PerspectiveCamera, Vector3, BufferGeometry, Float32BufferAttribute } from 'three'
 import { createCone } from '../src/cone.js'
-import { photoBounds, photoLayout, createPhoto, setupShare } from '../src/share.js'
+import { photoBounds, photoLayout, captureReceipt, drawCaption, setupShare } from '../src/share.js'
+
+const measureText = text => ({width:text.length*32})
+const receiptData = {date:'2026.12.31',time:'16:35',angle:null,samples:50,path:[],breaks:[]}
+
+test('movie captions use the compact Chinese title with accent punctuation', () => {
+  const parts = []
+  drawCaption({fillRect(){},measureText,
+    fillText(text,x){parts.push({text,x,color:this.fillStyle})}
+  },720,1280)
+  assert.deepEqual(parts.slice(0,-1).map(p=>p.text),['冰','?','冰冰冰','!'])
+  assert.equal(parts[1].color,parts[3].color)
+  assert.notEqual(parts[0].color,parts[1].color)
+  assert.ok(parts[2].x > parts[1].x + measureText('?').width)
+})
 
 test('only visible active triangles determine framing, independent of zoom', () => {
   const camera = new PerspectiveCamera(), cup = new Group()
@@ -14,36 +28,57 @@ test('only visible active triangles determine framing, independent of zoom', () 
   const old = shadow.clone()
   old.visible = false
   cup.add(new Mesh(geometry),shadow,old)
-  const size = () => photoBounds(cup,camera,shadow).getSize(new Vector3())
+  const stats = {}
+  const size = () => photoBounds(cup,camera,shadow,stats).getSize(new Vector3())
   assert.deepEqual(size().toArray(),[1,2,1])
   camera.position.z = 12
   assert.deepEqual(size().toArray(),[1,2,1])
   camera.rotation.x = -Math.PI/2
   assert.ok(Math.abs(size().y-1)<1e-6)
+  assert.deepEqual(stats,{height:45,totalFaces:1})
 })
 
-test('one continuous height rule with a bounded pixel budget for long photos', () => {
+test('receipt grows with the product without stretching the photographed cone', () => {
   const cup = createCone(), camera = new PerspectiveCamera()
   const bounds = photoBounds(cup,camera)
   const at = y => {
     bounds.max.y = y
-    return photoLayout(bounds)
+    const layout = photoLayout(bounds)
+    const size = bounds.getSize(new Vector3())
+    assert.ok(Math.abs(layout.photoHeight*size.x/size.y-layout.photoWidth)<=1)
+    return layout
   }
   const a = at(3), b = at(5), c = at(7)
   assert.equal(a.width,c.width)
   assert.ok(b.height>a.height)
-  assert.ok(Math.abs(b.height-a.height-(c.height-b.height))<=1)
+  assert.ok(c.height>b.height)
   const tall = at(60)
-  assert.ok(tall.height/tall.width>15)
+  assert.ok(tall.photoHeight/tall.photoWidth>15)
   assert.ok(tall.height<=12000 && tall.width*tall.height<=10000000)
 })
 
-test('PNG strips join without gaps and restore renderer size and player camera on retry', async t => {
+function mockPrint(t) {
+  const gradient = ()=>({addColorStop(){}})
+  const ctx = {
+    save(){}, restore(){}, translate(){}, rotate(){}, scale(){}, clip(){}, closePath(){},
+    setLineDash(){}, arc(){}, drawImage(){}, strokeText(){}, fillText(){}, fillRect(){},
+    createLinearGradient:gradient, createRadialGradient:gradient, measureText,
+    fill(){}, beginPath(){}, moveTo(){}, lineTo(){}, stroke(){}, resetTransform(){}
+  }
+  globalThis.Path2D = class { rect(){} }
+  t.after(()=>{ delete globalThis.Path2D })
+  return ctx
+}
+
+test('PNG strips join without gaps, restore the renderer and reuse the cutout on a smaller retry', async t => {
   const camera = new PerspectiveCamera(), cup = createCone()
+  const peak = new Mesh(new BoxGeometry(.5,4,.5))
+  peak.position.y = 4
+  cup.add(peak)
   camera.position.set(1,3,9)
   camera.lookAt(0,0,0)
   const pose = camera.quaternion.clone()
-  const rows = []
+  const rows = [], widths = []
   let size = [390,750,2], restored = 0
   const renderer = {
     getSize: out => out.set(size[0],size[1]),
@@ -56,33 +91,36 @@ test('PNG strips join without gaps and restore renderer size and player camera o
       } else {
         assert.ok(view.isOrthographicCamera)
         assert.ok(view.quaternion.equals(pose))
-        assert.equal(view.view.offsetY,rows.at(-1))
+        assert.equal(view.view.offsetY,rows.reduce((sum,n)=>sum+n,0))
       }
     }
   }
-  const ctx = {
-    drawImage(_,sx,sy,w,h,x,y) {
-      assert.equal(y,rows.at(-1))
-      rows[rows.length-1]+=h
-    },
-    fillRect(){}, fillText(){}
+  const ctx = mockPrint(t)
+  ctx.drawImage = (...args)=>{
+    if (args.length!==9) return
+    assert.equal(args[6],rows.reduce((sum,n)=>sum+n,0))
+    rows.push(args[4])
   }
-  globalThis.document = {createElement() {
-    rows.push(0)
+  globalThis.document = {documentElement:{lang:'zh-CN'},createElement() {
     return {
       getContext:()=>ctx,
       toBlob(done,type) {
         assert.equal(type,'image/png')
-        done(rows.length===1 ? null : new Blob(['png'],{type}))
+        widths.push(this.width)
+        done(widths.length===1 ? null : new Blob(['png'],{type}))
       }
     }
   }}
   t.after(()=>{ delete globalThis.document })
-  const result = await createPhoto({renderer,camera,cup})
+  const receipt = captureReceipt({renderer,camera,cup,take:{receipt:receiptData}})
+  const result = await receipt.print(false,new AbortController().signal)
+  receipt.dispose()
   assert.equal(result.type,'image/png')
   assert.ok(camera.quaternion.equals(pose))
-  assert.equal(restored,2)
-  assert.deepEqual(rows,[1200,800].map(w=>photoLayout(photoBounds(cup,camera),w).photoHeight))
+  assert.equal(restored,1)
+  assert.deepEqual(widths,[1200,800])
+  assert.ok(rows.length>1)
+  assert.equal(rows.reduce((sum,n)=>sum+n,0),photoLayout(photoBounds(cup,camera)).photoHeight)
 })
 
 test('system share receives the full PNG, cancellation keeps the thumbnail available', async t => {
@@ -91,19 +129,26 @@ test('system share receives the full PNG, cancellation keeps the thumbnail avail
     setAttribute(key,value){this[key]=value},
     removeAttribute(key){delete this[key]}
   })
+  const buttons = [tab(),tab()]
+  const ctx = mockPrint(t)
   const elements = {
+    '#receipt-styles': {querySelectorAll:()=>buttons},
     '#postcard': {querySelector: id=>elements[id],showModal(){ this.open=true },close(){ this.open=false; this.onclose() }},
     '#share': {}, '#close-card': {}, '#send-card': tab(),
     '#movie':tab(), '#photo-tab':tab(), '#formats':{}, '#movie-progress':{}, '#download-card':tab(),
     video:{pause(){},load(){},removeAttribute(){}},
     img:{removeAttribute(key){delete this[key]}}, p:{}
   }
-  const original = new Blob(['original PNG'],{type:'image/png'})
+  const prints = []
   globalThis.document = {
+    documentElement:{lang:'zh-CN'},
     querySelector:id=>elements[id],
     createElement:()=>({
-      getContext:()=>({drawImage(){},fillRect(){},fillText(){}}),
-      toBlob:done=>done(original)
+      getContext:()=>ctx,
+      toBlob:done=>{
+        prints.push(new Blob(['full PNG '+prints.length],{type:'image/png'}))
+        done(prints.at(-1))
+      }
     })
   }
   let shared
@@ -121,7 +166,8 @@ test('system share receives the full PNG, cancellation keeps the thumbnail avail
     getSize:out=>out.set(400,800),getPixelRatio:()=>2,
     setDrawingBufferSize(){},render(){}
   }
-  setupShare({cup:createCone(),camera:new PerspectiveCamera(),renderer,take:{ready:true}})
+  const view = {cup:createCone(),camera:new PerspectiveCamera(),renderer,take:{ready:true,receipt:receiptData}}
+  setupShare({...view,compareReceipts:true})
   const send = elements['#send-card']
   await elements['#share'].onclick()
   assert.equal(send.hidden,false)
@@ -129,7 +175,19 @@ test('system share receives the full PNG, cancellation keeps the thumbnail avail
   assert.equal(elements['#download-card'].href,elements.img.src)
   assert.equal(elements['#download-card'].download,'冰？冰冰冰！.png')
   assert.equal(elements['#photo-tab']['aria-pressed'],'true')
-  assert.equal(elements['#formats'].hidden,false)
+  assert.equal(elements['#formats'].hidden,true)
+  const plain = elements.img.src
+  assert.equal(elements['#receipt-styles'].hidden,false)
+  await buttons[1].onclick()
+  const reversed = elements.img.src
+  assert.notEqual(reversed,plain)
+  assert.equal(buttons[1]['aria-pressed'],'true')
+  assert.equal(elements['#download-card'].href,reversed)
+  await buttons[0].onclick()
+  assert.equal(elements.img.src,plain)
+  await buttons[1].onclick()
+  assert.equal(elements.img.src,reversed)
+  assert.equal(prints.length,2)
   await elements['#movie'].onclick()
   assert.equal(elements['#formats'].hidden,true)
   assert.match(elements.p.textContent,/MP4/)
@@ -137,16 +195,26 @@ test('system share receives the full PNG, cancellation keeps the thumbnail avail
   assert.equal(shared,undefined,'viewing the PNG does not open the share sheet')
   await send.onclick()
   assert.equal(shared.name,'冰？冰冰冰！.png')
-  assert.equal(await shared.text(),await original.text())
+  assert.equal(await shared.text(),await prints[1].text())
   assert.equal(elements.img.hidden,false)
   assert.equal(elements['#postcard'].open,true)
   elements['#close-card'].onclick()
+  assert.equal(elements['#receipt-styles'].hidden,true)
   assert.equal(elements.img.src,undefined)
   assert.equal(elements['#download-card'].href,undefined)
   navigator.canShare = ()=>false
   await elements['#share'].onclick()
+  assert.equal(prints.length,3)
+  assert.equal(buttons[1]['aria-pressed'],'true')
   assert.equal(send.hidden,true)
   assert.equal(elements.img.hidden,false)
   assert.match(elements.p.textContent,/长按/)
+  elements['#close-card'].onclick()
+
+  setupShare(view)
+  await elements['#share'].onclick()
+  assert.equal(elements['#receipt-styles'].hidden,true)
+  assert.equal(buttons[0]['aria-pressed'],'true')
+  assert.equal(buttons[1].onclick,null)
   elements['#close-card'].onclick()
 })
