@@ -132,9 +132,11 @@ function shareFixture(t) {
     removeAttribute(key){delete this[key]}
   })
   const buttons = [tab(),tab()]
+  const sources = [tab(),tab()]
   const ctx = mockPrint(t)
   const elements = {
     '#receipt-styles': {querySelectorAll:()=>buttons},
+    '#qq-trial': {hidden:true,querySelectorAll:()=>sources},
     '#postcard': {querySelector: id=>elements[id],showModal(){ this.open=true },close(){ this.open=false; this.onclose() }},
     '#share': {}, '#close-card': {}, '#send-card': tab(),
     '#wechat-hint':tab(), '#more-ways':tab(), '#share-actions':tab(),
@@ -170,7 +172,7 @@ function shareFixture(t) {
     setDrawingBufferSize(){},render(){}
   }
   const view = {cup:createCone(),camera:new PerspectiveCamera(),renderer,take:{ready:true,receipt:receiptData}}
-  return {view,elements,buttons,prints,get shared(){return shared}}
+  return {view,elements,buttons,sources,prints,get shared(){return shared}}
 }
 
 test('system share receives the full PNG, cancellation keeps the thumbnail available', async t => {
@@ -234,15 +236,83 @@ function openTestLink(t,search='') {
   t.after(()=>{ delete globalThis.location })
 }
 
+function sourceTrial(t) {
+  openTestLink(t,'?qq=1')
+  const reads = []
+  const original = globalThis.FileReader
+  globalThis.FileReader = class {
+    readAsDataURL(blob) { this.blob = blob; reads.push(this) }
+    abort() { this.aborted = true }
+  }
+  t.after(()=>{ if (original) globalThis.FileReader = original; else delete globalThis.FileReader })
+  const fixture = shareFixture(t)
+  setupShare(fixture.view)
+  return {fixture,reads}
+}
+
+test('the opt-in source comparison changes only the URL of a single PNG',async t=>{
+  const {fixture,reads} = sourceTrial(t)
+  const {elements:e,sources:[a,b],prints} = fixture
+  await e['#share'].onclick()
+  const url = e.img.src, download = e['#download-card'], name = download.download
+  assert.equal(e['#qq-trial'].hidden,false)
+  assert.equal(reads.length,0)
+  b.onclick()
+  assert.equal(reads[0].blob,prints[0])
+  const inline = 'data:image/png;base64,'+Buffer.from(await prints[0].arrayBuffer()).toString('base64')
+  reads[0].result = inline
+  reads[0].onload()
+  assert.equal(e.img.src,inline)
+  assert.equal(download.href,inline)
+  assert.equal(download.download,name)
+  assert.equal(b['aria-pressed'],'true')
+  await e['#send-card'].onclick()
+  assert.equal(await fixture.shared.text(),await prints[0].text())
+  a.onclick()
+  assert.equal(e.img.src,url)
+  assert.equal(download.href,url)
+  assert.equal(prints.length,1)
+  e['#close-card'].onclick()
+})
+
+test('source errors and stale reads never discard or replace the current receipt',async t=>{
+  const {fixture,reads} = sourceTrial(t)
+  const {elements:e,sources:[a,b]} = fixture
+  await e['#share'].onclick()
+  const url = e.img.src
+  b.onclick()
+  reads[0].onerror()
+  assert.equal(e.img.src,url)
+  assert.equal(b.disabled,false)
+  b.onclick()
+  reads[1].result = 'data:image/png;base64,invalid'
+  reads[1].onload()
+  e.img.onerror()
+  assert.equal(e.img.src,url)
+  assert.equal(e['#download-card'].href,url)
+  assert.equal(a['aria-pressed'],'true')
+  b.onclick()
+  e['#close-card'].onclick()
+  assert.equal(reads[2].aborted,true)
+  await e['#share'].onclick()
+  const next = e.img.src
+  reads[2].result = 'data:image/png;base64,stale'
+  reads[2].onload()
+  assert.notEqual(next,url)
+  assert.equal(e.img.src,next)
+  e['#close-card'].onclick()
+})
+
 test('WeChat uses long press on the homepage, localized links and former trial links',async t=>{
   openTestLink(t)
   t.mock.getter(navigator,'userAgent',()=> 'Mobile MicroMessenger/8.0.56')
   const {view,elements} = shareFixture(t)
-  for (const search of ['', '?lang=zh-CN', '?wechat=1&lang=zh-CN', '?tim=1']) {
+  for (const search of ['', '?lang=zh-CN', '?wechat=1&lang=zh-CN', '?tim=1', '?qq=1']) {
     location.search = search
     setupShare(view)
     await elements['#share'].onclick()
     assert.equal(elements['#wechat-hint'].hidden,false)
+    assert.equal(elements['#qq-trial'].hidden,true)
     assert.equal(elements['#share-actions'].hidden,true)
     assert.equal(elements.img['data-wechat'],'')
     assert.equal(elements.img['data-tim'],undefined)
@@ -355,11 +425,13 @@ test('other browsers and embedded webviews keep the regular receipt actions', as
   let agent
   t.mock.getter(navigator,'userAgent',()=>agent)
   for (agent of ['Version/18.1 Mobile Safari/604.1','QQ/8.9.1','aweme/32.0',
+    'Android Mobile QQ/9.0.90',
     'MicroMessenger/8.0.55 WindowsWechat/3.9','MicroMessenger/8.0.55 MacWechat/3.8',
     'MicroMessenger/8.0.55 wxwork/4.1.1','MicroMessenger/8.0.55 miniProgram/wx123']) {
     setupShare(view)
     await elements['#share'].onclick()
     assert.equal(elements['#wechat-hint'].hidden,true,agent)
+    assert.equal(elements['#qq-trial'].hidden,true,agent)
     assert.equal(elements.img['data-wechat'],undefined,agent)
     assert.equal(elements['#share-actions'].hidden,false,agent)
     assert.equal(elements['#send-card'].textContent,'分享图片',agent)

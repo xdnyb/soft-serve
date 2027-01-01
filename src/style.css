@@ -237,7 +237,7 @@ body:has(#postcard[open]) :is(h1, footer, #result-header) { visibility: hidden; 
   max-height: 100%;
   margin: auto;
 }
-#formats:not([hidden]), #receipt-styles:not([hidden]) {
+#formats:not([hidden]), #receipt-styles:not([hidden]), #qq-trial:not([hidden]) {
   display: flex;
   align-items: center;
   gap: clamp(10px, 4vw, 24px);
@@ -260,8 +260,8 @@ body:has(#postcard[open]) :is(h1, footer, #result-header) { visibility: hidden; 
   font-weight: 700;
 }
 #formats svg { width: 16px; }
-#receipt-styles { margin-top: 4px; }
-#receipt-styles b {
+:is(#receipt-styles,#qq-trial) { margin-top: 4px; }
+:is(#receipt-styles,#qq-trial) b {
   border: 1px solid currentColor;
   width: 1.28em;
   line-height: 1.4;

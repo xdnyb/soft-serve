@@ -135,6 +135,48 @@ export function captureReceipt(view) {
   }
 }
 
+// One opt-in comparison on the same print. Only the preview and download
+// URL change. System sharing still receives the original File.
+function setupSourceTest(dialog,image,download,message) {
+  const group = dialog.querySelector('#qq-trial')
+  const [a,b] = group.querySelectorAll('button')
+  let current, reader, embedded
+  function select(inline) {
+    reader?.abort()
+    reader = null
+    b.disabled = false
+    embedded = !!inline
+    image.onerror = embedded ? fallback : null
+    a.setAttribute('aria-pressed',String(!embedded))
+    b.setAttribute('aria-pressed',String(embedded))
+    if (!current) return
+    image.src = download.href = inline || current.url
+    message.textContent = t('testSave')
+  }
+  function fallback() {
+    select()
+    message.textContent = t('inlineError')
+  }
+  a.onclick = () => select()
+  b.onclick = () => {
+    if (!current || reader || embedded) return
+    try {
+      const read = reader = new FileReader()
+      b.disabled = true
+      message.textContent = t('photo')
+      read.onload = () => { if (reader===read) select(read.result) }
+      read.onerror = () => { if (reader===read) fallback() }
+      read.readAsDataURL(current.blob)
+    } catch { fallback() }
+  }
+  return item => {
+    if (!item && embedded) image.src = download.href = current.url
+    current = item
+    group.hidden = !item
+    select()
+  }
+}
+
 export function setupShare(view) {
   const dialog = document.querySelector('#postcard')
   const image = dialog.querySelector('img')
@@ -151,6 +193,9 @@ export function setupShare(view) {
     && /\bTIM(?:\b|_)/i.test(ua) && !/MicroMessenger/i.test(ua)
   const send = dialog.querySelector('#send-card')
   const download = dialog.querySelector('#download-card')
+  // Use the explicit test link even if the client omits its QQ identifier.
+  const sourceTest = params.get('qq')==='1' && !wechat && !tim && !view.compareReceipts
+    ? setupSourceTest(dialog,image,download,message) : null
   const movie = dialog.querySelector('#movie')
   const photoTab = dialog.querySelector('#photo-tab')
   const formats = dialog.querySelector('#formats')
@@ -200,6 +245,7 @@ export function setupShare(view) {
       options.forEach((button,i)=>button.setAttribute('aria-pressed',String(Boolean(i)===inverted)))
     }
     message.textContent = filming ? 'MP4 · 9:16 · 10 s' : longPress ? '' : t('saveHint')
+    sourceTest?.(filming ? null : item)
     download.href = item.url
     download.download = item.name
     download.hidden = false
@@ -218,6 +264,7 @@ export function setupShare(view) {
   dialog.querySelector('#close-card').onclick = () => dialog.close()
   dialog.onclose = () => {
     session.abort()
+    sourceTest?.(null)
     encoding?.abort()
     video.pause()
     video.removeAttribute('src')
@@ -286,6 +333,7 @@ export function setupShare(view) {
     }
     encoding = new AbortController()
     const {signal} = encoding
+    sourceTest?.(null)
     receiptHint(false)
     styles.hidden = true
     selectVideo(true)
