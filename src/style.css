@@ -322,11 +322,27 @@ body:has(#postcard[open]) :is(h1, footer, #result-header) { visibility: hidden; 
 }
 #postcard .actions:has(#send-card:not([hidden])) #download-card { background: #f1f1f1; color: var(--cocoa); }
 #postcard .actions svg { width: 19px; }
-#movie-progress:not([hidden]) {
-  margin: 0 24px 24px;
-  height: 14px;
-  accent-color: var(--cocoa);
+.save-status:has(progress:not([hidden])) {
+  align-self: center;
+  min-width: min(216px, 88%);
+  max-width: 88%;
+  margin: 16px 0 22px;
+  font-variant-numeric: tabular-nums;
 }
+#postcard .save-status:has(progress:not([hidden])) p { margin: 0 0 9px; }
+#movie-progress:not([hidden]) {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #e6e6e6;
+}
+#movie-progress::-webkit-progress-bar { background: transparent; }
+#movie-progress::-webkit-progress-value { background: var(--cocoa); border-radius: 5px; }
+#movie-progress::-moz-progress-bar { background: var(--cocoa); border-radius: 5px; }
 @media (min-width: 520px) and (min-height: 620px) {
   #postcard { max-height: 94dvh; border-radius: 12px; }
 }
