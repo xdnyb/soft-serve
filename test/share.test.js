@@ -65,8 +65,10 @@ function mockPrint(t) {
     createLinearGradient:gradient, createRadialGradient:gradient, measureText,
     fill(){}, beginPath(){}, moveTo(){}, lineTo(){}, stroke(){}, resetTransform(){}
   }
-  globalThis.Path2D = class { rect(){} }
-  t.after(()=>{ delete globalThis.Path2D })
+  const old = {Path2D:globalThis.Path2D,DOMMatrix:globalThis.DOMMatrix}
+  globalThis.Path2D = class { addPath(){} }
+  globalThis.DOMMatrix = class {}
+  t.after(()=>Object.assign(globalThis,old))
   return ctx
 }
 

@@ -19,12 +19,13 @@ test('the receipt grows with the cone and stays within the mobile export budget'
 
 // Record the poster paths, printed text and pixel-aligned QR modules only.
 function print(data,inverted=false) {
-  const text = [], modules = [], strokes = [], digits = []
+  const text = [], modules = [], strokes = [], digits = [], circles = []
   let qr = false, path = ''
   const gradient = ()=>({addColorStop(){}})
   const ctx = {
     save(){}, restore(){}, translate(){}, rotate(){}, scale(){}, clip(){}, closePath(){},
-    setLineDash(){}, arc(){}, drawImage(){}, strokeText(){},
+    setLineDash(){}, drawImage(){}, strokeText(){},
+    arc(x,y,r,start,end){ if (end-start===2*Math.PI) circles.push([x,y,r]) },
     createLinearGradient:gradient, createRadialGradient:gradient,
     measureText:s=>({width:s.length*25,actualBoundingBoxLeft:0,actualBoundingBoxRight:400,
       actualBoundingBoxAscent:150,actualBoundingBoxDescent:5}),
@@ -38,25 +39,52 @@ function print(data,inverted=false) {
     date:'2026.12.31', time:'16:35', seconds:8.5, samples:510,
     caughtMl:78, lostMl:7, height:126, totalFaces:108988, ...data
   },inverted)
-  return {digits,strokes,modules,words:text.map(t=>t.s),color:s=>text.find(t=>t.s===s)?.color}
+  return {digits,circles,strokes,modules,words:text.map(t=>t.s),color:s=>text.find(t=>t.s===s)?.color}
 }
 
-test('direction, interrupted strokes and receipt styles use the actual serving data',t=>{
+function mockPaths(t) {
   const old = {Path2D:globalThis.Path2D, DOMMatrix:globalThis.DOMMatrix}
   t.after(()=>Object.assign(globalThis,old))
   globalThis.DOMMatrix = class { constructor(v){ this.values=v } }
   globalThis.Path2D = class {
     constructor(svg){ this.svg=svg; this.parts=[] }
     addPath(p,m){ this.parts.push([p.svg,...m.values]) }
-    rect(){ this.parts.push('-') }
   }
+}
+
+test('a missing tip prints 404° and a localized label while keeping the trace',t=>{
+  mockPaths(t)
+  const zero = print({angle:0})
+  const four = print({angle:4}).digits[2][0]
+  const glyph = zero.digits[0][0]
+  assert.notEqual(four,glyph)
+  assert.deepEqual(zero.digits.map(d=>d[0]),[glyph,glyph,glyph])
+  assert.equal(zero.circles.length,2)
+  for (const [lang,normal,missing] of [
+    ['zh-CN','收尖方向','未找到收尖'],
+    ['zh-TW','收尖方向','未找到收尖'],
+    ['en','TIP ANGLE','TIP NOT FOUND']
+  ]) {
+    assert.ok(print({lang,angle:0}).words.join('').includes(normal))
+    for (const angle of [null,undefined,NaN]) {
+      const card = print({lang,angle,path:[[0,0],[1,1],[2,2],[3,3]],breaks:[2]})
+      assert.deepEqual(card.digits.map(d=>d[0]),[four,glyph,four])
+      assert.deepEqual(card.circles,zero.circles)
+      assert.ok(card.words.join('').includes(missing))
+      assert.ok(!card.words.join('').includes(normal))
+      assert.ok(card.strokes.includes('MLML'))
+    }
+  }
+})
+
+test('direction, interrupted strokes and receipt styles use the actual serving data',t=>{
+  mockPaths(t)
   const a = print({angle:0,path:[[0,0],[1,1],[2,2],[3,3]],breaks:[2]})
   const b = print({angle:9},true)
   assert.equal(a.digits.length,3)
   assert.deepEqual(b.digits.slice(0,2),a.digits.slice(0,2))
   assert.notDeepEqual(b.digits[2],a.digits[2])
   assert.deepEqual(print({angle:111}).digits,print({angle:-249}).digits)
-  assert.deepEqual(print({angle:null}).digits,['-','-','-'])
   assert.ok(a.strokes.includes('MLML'))
   assert.ok(a.color('收') && b.color('收') && a.color('收')!==b.color('收'))
   assert.deepEqual(a.words,b.words)

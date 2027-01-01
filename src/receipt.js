@@ -5,17 +5,17 @@ const sans = '"PingFang SC",system-ui,sans-serif'
 const mono = 'Menlo,"SF Mono",monospace'
 const labels = {
   'zh-CN': {
-    item:'手作香草甜筒', direction:'收尖方向', scan:'扫码，接下一支',
+    item:'手作香草甜筒', direction:'收尖方向', missingTip:'未找到收尖', scan:'扫码，接下一支',
     rows:['出料时长','动作采样','接住奶油','奶油损耗','成品高度','模型三角面','合计'],
     point:'点', face:'面', total:'1 支'
   },
   'zh-TW': {
-    item:'手作香草甜筒', direction:'收尖方向', scan:'掃碼，接下一支',
+    item:'手作香草甜筒', direction:'收尖方向', missingTip:'未找到收尖', scan:'掃碼，接下一支',
     rows:['出料時長','動作取樣','接住奶油','奶油損耗','成品高度','模型三角面','合計'],
     point:'點', face:'面', total:'1 支'
   },
   en: {
-    item:'Vanilla cone', direction:'TIP ANGLE', scan:'Scan to make yours',
+    item:'Vanilla cone', direction:'TIP ANGLE', missingTip:'TIP NOT FOUND', scan:'Scan to make yours',
     rows:['Pour time','Motion samples','Cream caught','Cream lost','Height','Triangles','Total'],
     point:'', face:'', total:'1 cone'
   }
@@ -165,20 +165,19 @@ function trace(ctx,points,breaks) {
 
 function direction(ctx,data,copy,inverted) {
   const valid = Number.isFinite(data.angle)
-  const angle = ((Math.round(data.angle)%360)+360)%360
-  const digits = valid ? String(angle).padStart(3,'0') : '---'
+  // 404 is a printed message only. Keep it outside the bearing calculation.
+  const angle = valid ? ((Math.round(data.angle)%360)+360)%360 : 404
+  const digits = String(angle).padStart(3,'0')
+  const label = valid ? copy.direction : copy.missingTip
   const sx = 748/(312-26*[...digits].filter(d=>d==='1').length)
   const sy = 461/200
   let x = 103
   const shape = new Path2D()
   for (const d of digits) {
     const width = d==='1' ? 74 : 100
-    if (d==='-') shape.rect(x,414,100*sx,87)
-    else {
-      const path = new Path2D(figures[d==='9' ? 6 : d])
-      const matrix = d==='9' ? [-sx,0,0,-sy,x+100*sx,689] : [sx,0,0,sy,x,228]
-      shape.addPath(path,new DOMMatrix(matrix))
-    }
+    const path = new Path2D(figures[d==='9' ? 6 : d])
+    const matrix = d==='9' ? [-sx,0,0,-sy,x+100*sx,689] : [sx,0,0,sy,x,228]
+    shape.addPath(path,new DOMMatrix(matrix))
     x += (width+6)*sx
   }
   ctx.fillStyle = ink
@@ -187,12 +186,10 @@ function direction(ctx,data,copy,inverted) {
   ctx.clip(shape,'evenodd')
   trace(ctx,data.path,data.breaks)
   ctx.restore()
-  if (valid) {
-    ctx.beginPath()
-    ctx.arc(921,286,57,0,2*Math.PI)
-    ctx.arc(921,286,25,0,2*Math.PI)
-    ctx.fill('evenodd')
-  }
+  ctx.beginPath()
+  ctx.arc(921,286,57,0,2*Math.PI)
+  ctx.arc(921,286,25,0,2*Math.PI)
+  ctx.fill('evenodd')
   // Lift the vertical label slightly above the curved bottom of the type.
   if (inverted) ctx.fillRect(882,390,78,270)
   const color = inverted ? '#fffefa' : ink
@@ -200,13 +197,19 @@ function direction(ctx,data,copy,inverted) {
   if (copy===labels.en) {
     ctx.translate(921,525)
     ctx.rotate(-Math.PI/2)
-    text(ctx,copy.direction,0,0,41,'center',sans,900,color)
+    if (!valid) {
+      ctx.font = '900 41px '+sans
+      ctx.scale(Math.min(1,(inverted ? 246 : 278)/ctx.measureText(label).width),1)
+    }
+    text(ctx,label,0,0,41,'center',sans,900,color)
   } else {
     ctx.lineWidth = 2.3
     ctx.strokeStyle = color
-    for (const [i,ch] of [...copy.direction].entries()) {
-      const y = inverted ? 429+64*i : 438+68*i
-      text(ctx,ch,921,y,51,'center',sans,900,color)
+    const size = valid ? 51 : inverted ? 44 : 48
+    const step = valid ? (inverted ? 64 : 68) : (inverted ? 50 : 55)
+    for (const [i,ch] of [...label].entries()) {
+      const y = (inverted ? 525 : 540)+(i-(label.length-1)/2)*step
+      text(ctx,ch,921,y,size,'center',sans,900,color)
       ctx.strokeText(ch,921,y)
     }
   }
