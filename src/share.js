@@ -143,11 +143,9 @@ export function setupShare(view) {
   const hint = dialog.querySelector('#wechat-hint')
   const more = dialog.querySelector('#more-ways')
   const actions = dialog.querySelector('#share-actions')
-  // Opt in per link. Never change the normal receipt flow or persist the trial.
   const ua = navigator.userAgent
   const params = new URLSearchParams(globalThis.location?.search)
-  const wechat = params.get('wechat')==='1'
-    && /\bMicroMessenger\//i.test(ua) && !/wxwork|miniProgram|WindowsWechat|MacWechat/i.test(ua)
+  const wechat = /\bMicroMessenger\//i.test(ua) && !/wxwork|miniProgram|WindowsWechat|MacWechat/i.test(ua)
     && globalThis.__wxjs_environment !== 'miniprogram'
   const tim = params.get('tim')==='1' && /\b(iPhone|iPad|iPod)\b/i.test(ua)
     && /\bTIM(?:\b|_)/i.test(ua) && !/MicroMessenger/i.test(ua)

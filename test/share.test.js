@@ -227,23 +227,24 @@ test('system share receives the full PNG, cancellation keeps the thumbnail avail
   elements['#close-card'].onclick()
 })
 
-function openTestLink(t,search='?wechat=1&lang=zh-CN') {
+function openTestLink(t,search='') {
   globalThis.location = {search}
   t.after(()=>{ delete globalThis.location })
 }
 
-test('ordinary WeChat entry never opts into the long-press trial',async t=>{
-  openTestLink(t,'')
+test('WeChat uses long press on the homepage, localized links and former trial links',async t=>{
+  openTestLink(t)
   t.mock.getter(navigator,'userAgent',()=> 'Mobile MicroMessenger/8.0.56')
   const {view,elements} = shareFixture(t)
-  for (const search of ['', '?lang=zh-CN', '?wechat=0', '?wechat=11']) {
+  for (const search of ['', '?lang=zh-CN', '?wechat=1&lang=zh-CN', '?tim=1']) {
     location.search = search
     setupShare(view)
     await elements['#share'].onclick()
-    assert.equal(elements['#wechat-hint'].hidden,true)
-    assert.equal(elements['#share-actions'].hidden,false)
-    assert.equal(elements.img['data-wechat'],undefined)
-    assert.equal(elements['#send-card'].textContent,'分享图片')
+    assert.equal(elements['#wechat-hint'].hidden,false)
+    assert.equal(elements['#share-actions'].hidden,true)
+    assert.equal(elements.img['data-wechat'],'')
+    assert.equal(elements.img['data-tim'],undefined)
+    assert.equal(elements['#send-card'].textContent,'系统分享')
     elements['#close-card'].onclick()
   }
 })
@@ -274,7 +275,7 @@ test('TIM trial requires both the opt-in link and an iOS TIM identifier',async t
   t.mock.getter(navigator,'userAgent',()=>agent)
   for (const [ua,search] of [
     ['iPhone TIM/3.5',''], ['iPhone TIM/3.5','?wechat=1'], ['iPhone TIM/3.5','?tim=10'],
-    ['iPhone QQ/8.9','?tim=1'], ['iPhone MicroMessenger/8','?tim=1'],
+    ['iPhone QQ/8.9','?tim=1'],
     ['iPhone Mobile Safari/604.1','?tim=1'], ['Android TIM/3.5','?tim=1']
   ]) {
     agent = ua
