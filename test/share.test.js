@@ -123,7 +123,7 @@ test('PNG strips join without gaps, restore the renderer and reuse the cutout on
   assert.equal(rows.reduce((sum,n)=>sum+n,0),photoLayout(photoBounds(cup,camera)).photoHeight)
 })
 
-test('system share receives the full PNG, cancellation keeps the thumbnail available', async t => {
+function shareFixture(t) {
   const tab = () => ({
     querySelector(){return this},
     setAttribute(key,value){this[key]=value},
@@ -135,9 +135,10 @@ test('system share receives the full PNG, cancellation keeps the thumbnail avail
     '#receipt-styles': {querySelectorAll:()=>buttons},
     '#postcard': {querySelector: id=>elements[id],showModal(){ this.open=true },close(){ this.open=false; this.onclose() }},
     '#share': {}, '#close-card': {}, '#send-card': tab(),
+    '#wechat-hint':tab(), '#more-ways':tab(), '#share-actions':tab(),
     '#movie':tab(), '#photo-tab':tab(), '#formats':{}, '#movie-progress':{}, '#download-card':tab(),
     video:{pause(){},load(){},removeAttribute(){}},
-    img:{removeAttribute(key){delete this[key]}}, p:{}
+    img:tab(), p:{}
   }
   const prints = []
   globalThis.document = {
@@ -167,6 +168,12 @@ test('system share receives the full PNG, cancellation keeps the thumbnail avail
     setDrawingBufferSize(){},render(){}
   }
   const view = {cup:createCone(),camera:new PerspectiveCamera(),renderer,take:{ready:true,receipt:receiptData}}
+  return {view,elements,buttons,prints,get shared(){return shared}}
+}
+
+test('system share receives the full PNG, cancellation keeps the thumbnail available', async t => {
+  const fixture = shareFixture(t)
+  const {view,elements,buttons,prints} = fixture
   setupShare({...view,compareReceipts:true})
   const send = elements['#send-card']
   await elements['#share'].onclick()
@@ -192,8 +199,9 @@ test('system share receives the full PNG, cancellation keeps the thumbnail avail
   assert.equal(elements['#formats'].hidden,true)
   assert.match(elements.p.textContent,/MP4/)
   assert.equal(send.hidden,false)
-  assert.equal(shared,undefined,'viewing the PNG does not open the share sheet')
+  assert.equal(fixture.shared,undefined,'viewing the PNG does not open the share sheet')
   await send.onclick()
+  const {shared} = fixture
   assert.equal(shared.name,'冰？冰冰冰！.png')
   assert.equal(await shared.text(),await prints[1].text())
   assert.equal(elements.img.hidden,false)
@@ -217,4 +225,104 @@ test('system share receives the full PNG, cancellation keeps the thumbnail avail
   assert.equal(buttons[0]['aria-pressed'],'true')
   assert.equal(buttons[1].onclick,null)
   elements['#close-card'].onclick()
+})
+
+function openTestLink(t,search='?wechat=1&lang=zh-CN') {
+  globalThis.location = {search}
+  t.after(()=>{ delete globalThis.location })
+}
+
+test('ordinary WeChat entry never opts into the long-press trial',async t=>{
+  openTestLink(t,'')
+  t.mock.getter(navigator,'userAgent',()=> 'Mobile MicroMessenger/8.0.56')
+  const {view,elements} = shareFixture(t)
+  for (const search of ['', '?lang=zh-CN', '?wechat=0', '?wechat=11']) {
+    location.search = search
+    setupShare(view)
+    await elements['#share'].onclick()
+    assert.equal(elements['#wechat-hint'].hidden,true)
+    assert.equal(elements['#share-actions'].hidden,false)
+    assert.equal(elements.img['data-wechat'],undefined)
+    assert.equal(elements['#send-card'].textContent,'分享图片')
+    elements['#close-card'].onclick()
+  }
+})
+
+test('WeChat receipt prioritizes a long press and keeps download and system share available', async t => {
+  openTestLink(t)
+  t.mock.getter(navigator,'userAgent',()=> 'Mozilla/5.0 (iPhone) MicroMessenger/8.0.56 Mobile')
+  const fixture = shareFixture(t)
+  const {view,elements,prints} = fixture
+  const more = elements['#more-ways'], actions = elements['#share-actions']
+  setupShare(view)
+  await elements['#share'].onclick()
+  assert.equal(elements['#wechat-hint'].hidden,false)
+  assert.equal(elements.img['aria-describedby'],'press-instruction save-hint')
+  assert.equal(elements.img['data-wechat'],'')
+  assert.equal(elements.p.textContent,'')
+  assert.equal(actions.hidden,true)
+  assert.equal(more['aria-expanded'],'false')
+  more.onclick()
+  assert.equal(actions.hidden,false)
+  assert.equal(more['aria-expanded'],'true')
+  assert.equal(elements['#download-card'].href,elements.img.src)
+  assert.equal(elements['#download-card'].hidden,false)
+  assert.equal(elements['#send-card'].hidden,false)
+  assert.equal(elements['#send-card'].textContent,'系统分享')
+  assert.equal(fixture.shared,undefined)
+  await elements['#send-card'].onclick()
+  assert.equal(await fixture.shared.text(),await prints[0].text())
+  more.onclick()
+  assert.equal(actions.hidden,true)
+  more.onclick()
+  elements['#close-card'].onclick()
+  navigator.canShare = ()=>false
+  await elements['#share'].onclick()
+  assert.equal(actions.hidden,true)
+  assert.equal(more['aria-expanded'],'false')
+  more.onclick()
+  assert.equal(elements['#send-card'].hidden,true)
+  assert.equal(elements['#download-card'].hidden,false)
+  elements['#close-card'].onclick()
+})
+
+test('switching to movie generation and back restores the collapsed WeChat hint', async t => {
+  openTestLink(t)
+  t.mock.getter(navigator,'userAgent',()=> 'Android MicroMessenger/8.0.56')
+  if (!globalThis.VideoEncoder) {
+    globalThis.VideoEncoder = class {}
+    t.after(()=>{ delete globalThis.VideoEncoder })
+  }
+  const {view,elements} = shareFixture(t)
+  setupShare(view)
+  await elements['#share'].onclick()
+  elements['#more-ways'].onclick()
+  const generation = elements['#movie'].onclick()
+  assert.equal(elements['#wechat-hint'].hidden,true)
+  assert.equal(elements['#movie-progress'].hidden,false)
+  elements['#photo-tab'].onclick()
+  await generation
+  assert.equal(elements['#wechat-hint'].hidden,false)
+  assert.equal(elements['#movie-progress'].hidden,true)
+  assert.equal(elements['#share-actions'].hidden,true)
+  elements['#close-card'].onclick()
+})
+
+test('other browsers and embedded webviews keep the regular receipt actions', async t => {
+  openTestLink(t)
+  const {view,elements} = shareFixture(t)
+  let agent
+  t.mock.getter(navigator,'userAgent',()=>agent)
+  for (agent of ['Version/18.1 Mobile Safari/604.1','QQ/8.9.1','aweme/32.0',
+    'MicroMessenger/8.0.55 WindowsWechat/3.9','MicroMessenger/8.0.55 MacWechat/3.8',
+    'MicroMessenger/8.0.55 wxwork/4.1.1','MicroMessenger/8.0.55 miniProgram/wx123']) {
+    setupShare(view)
+    await elements['#share'].onclick()
+    assert.equal(elements['#wechat-hint'].hidden,true,agent)
+    assert.equal(elements.img['data-wechat'],undefined,agent)
+    assert.equal(elements['#share-actions'].hidden,false,agent)
+    assert.equal(elements['#send-card'].textContent,'分享图片',agent)
+    assert.match(elements.p.textContent,/长按.*存储图像/,agent)
+    elements['#close-card'].onclick()
+  }
 })

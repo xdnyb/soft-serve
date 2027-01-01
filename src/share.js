@@ -140,6 +140,14 @@ export function setupShare(view) {
   const image = dialog.querySelector('img')
   const video = dialog.querySelector('video')
   const message = dialog.querySelector('p')
+  const hint = dialog.querySelector('#wechat-hint')
+  const more = dialog.querySelector('#more-ways')
+  const actions = dialog.querySelector('#share-actions')
+  // Opt in per link. Never change the normal receipt flow or persist the trial.
+  const ua = navigator.userAgent
+  const wechat = new URLSearchParams(globalThis.location?.search).get('wechat')==='1'
+    && /\bMicroMessenger\//i.test(ua) && !/wxwork|miniProgram|WindowsWechat|MacWechat/i.test(ua)
+    && globalThis.__wxjs_environment !== 'miniprogram'
   const send = dialog.querySelector('#send-card')
   const download = dialog.querySelector('#download-card')
   const movie = dialog.querySelector('#movie')
@@ -152,6 +160,20 @@ export function setupShare(view) {
   let session, printer, photo, clip, file, encoding, printing
   let inverted = false
 
+  function receiptHint(visible) {
+    hint.hidden = !visible
+    actions.hidden = visible
+    more.setAttribute('aria-expanded','false')
+  }
+  more.onclick = () => {
+    actions.hidden = !actions.hidden
+    more.setAttribute('aria-expanded',String(!actions.hidden))
+  }
+  if (wechat) {
+    image.setAttribute('data-wechat','')
+    image.setAttribute('aria-describedby','press-instruction save-hint')
+  }
+
   function asset(blob,extension) {
     return {blob,name:t('title')+'.'+extension,url:URL.createObjectURL(blob)}
   }
@@ -161,6 +183,8 @@ export function setupShare(view) {
   }
   function show(item) {
     const filming = item===clip
+    const longPress = wechat && !filming
+    receiptHint(longPress)
     image.hidden = filming
     video.hidden = !filming
     styles.hidden = filming || !view.compareReceipts
@@ -169,7 +193,7 @@ export function setupShare(view) {
       image.src = item.url
       options.forEach((button,i)=>button.setAttribute('aria-pressed',String(Boolean(i)===inverted)))
     }
-    message.textContent = filming ? 'MP4 · 9:16 · 10 s' : t('saveHint')
+    message.textContent = filming ? 'MP4 · 9:16 · 10 s' : longPress ? '' : t('saveHint')
     download.href = item.url
     download.download = item.name
     download.hidden = false
@@ -178,7 +202,7 @@ export function setupShare(view) {
     download.querySelector('span').textContent = t(filming ? 'downloadMovie' : 'downloadPhoto')
     movie.querySelector('span').textContent = t(clip ? 'videoTab' : 'makeMovie')
     formats.hidden = !view.take?.ready || !globalThis.VideoEncoder
-    send.querySelector('span').textContent = t(filming ? 'shareMovie' : 'sharePhoto')
+    send.querySelector('span').textContent = t(filming ? 'shareMovie' : longPress ? 'systemShare' : 'sharePhoto')
     send.hidden = true
     if (navigator.share && navigator.canShare && typeof File === 'function') {
       file = new File([item.blob],item.name,{type:item.blob.type})
@@ -198,6 +222,7 @@ export function setupShare(view) {
     printer = null
     for (const item of [...prints.values(),clip]) if (item) URL.revokeObjectURL(item.url)
     prints.clear()
+    receiptHint(false)
     styles.hidden = true
     printing = false
     photo = clip = file = null
@@ -208,6 +233,7 @@ export function setupShare(view) {
     if (printing) return
     const {signal} = session
     printing = true
+    receiptHint(false)
     send.hidden = download.hidden = true
     message.textContent = t('photo')
     try {
@@ -254,6 +280,7 @@ export function setupShare(view) {
     }
     encoding = new AbortController()
     const {signal} = encoding
+    receiptHint(false)
     styles.hidden = true
     selectVideo(true)
     meter.hidden = false

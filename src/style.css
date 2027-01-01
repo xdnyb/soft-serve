@@ -227,6 +227,15 @@ body:has(#postcard[open]) :is(h1, footer, #result-header) { visibility: hidden; 
   -webkit-user-select: auto;
   user-select: auto;
 }
+/* A long press may capture the image element including its letterbox.
+   Keep the extra grey on the preview container, outside the image. */
+#postcard img[data-wechat]:not([hidden]) {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+}
 #formats:not([hidden]), #receipt-styles:not([hidden]) {
   display: flex;
   align-items: center;
@@ -267,6 +276,29 @@ body:has(#postcard[open]) :is(h1, footer, #result-header) { visibility: hidden; 
   font-size: 13px;
   line-height: 1.4;
 }
+#save-hint:empty { display: none; }
+#wechat-hint:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 3vw, 12px);
+  padding: clamp(12px, 2.6dvh, 20px) clamp(14px, 5.3vw, 21px) clamp(15px, 3.4dvh, 26px);
+}
+#wechat-hint > svg { width: clamp(32px, 10vw, 39px); flex: none; }
+#press-instruction { line-height: 1.45; }
+#press-instruction b { display: block; font-size: 18px; font-weight: 780; -webkit-text-stroke: .25px; }
+#press-instruction span { display: block; margin-top: 2px; color: #424242; font-weight: 500; }
+#more-ways {
+  width: auto;
+  flex: none;
+  margin-left: auto;
+  gap: 2px;
+  padding: 0;
+  background: transparent;
+  color: #535353;
+  font: 500 14px system-ui, sans-serif;
+}
+#more-ways svg { width: 14px; }
+#more-ways[aria-expanded="true"] svg { transform: rotate(90deg); }
 #postcard .actions {
   gap: 10px;
   justify-content: center;

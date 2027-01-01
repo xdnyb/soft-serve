@@ -101,7 +101,22 @@
       <button aria-pressed="false"><b aria-hidden="true">B</b><span data-i18n="reverse">黑底白字</span></button>
     </div>
     <p id="save-hint" role="status"></p>
-    <div class="actions">
+    <div id="wechat-hint" hidden>
+      <svg viewBox="0 0 54 58" aria-hidden="true">
+        <circle cx="21" cy="17" r="15" stroke-dasharray="2.5 4.2" stroke-width="1.8"/>
+        <circle cx="21" cy="17" r="9.5" stroke-width="2.4"/>
+        <path d="M20 55c0-4-4-6-7-10L5 34c-2.8-4.7 1.9-8 6-5l6.6 6.8V17.5c0-5.8 7-5.8 7 0V29c0-5.4 7.1-5.4 7.1 0v3c0-5.5 7-5.5 7 0v3c0-5 7-5 7 0v5.2c0 6.3-5 9.3-5 14.8" fill="white" stroke-width="2.5"/>
+      </svg>
+      <div id="press-instruction" role="status">
+        <b data-i18n="pressReceipt">长按上方小票</b>
+        <span data-i18n="pressOptions">发给朋友或保存到相册</span>
+      </div>
+      <button id="more-ways" aria-controls="share-actions" aria-expanded="false">
+        <span data-i18n="moreWays">更多方式</span>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4l6 6-6 6"/></svg>
+      </button>
+    </div>
+    <div class="actions" id="share-actions">
       <a id="download-card" download hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
         <span>下载图片</span>
